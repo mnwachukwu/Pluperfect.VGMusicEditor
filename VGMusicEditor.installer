@@ -1,0 +1,65 @@
+{
+  "app": {
+    "id": "vgmusiceditor",
+    "name": "VG Music Editor",
+    "publisher": "",
+    "identifier": "dev.pluperfect.vgmusiceditor",
+    "version": "1.0.0"
+  },
+  "look": {
+    "icon": "",
+    "accent": "",
+    "theme": "Dark"
+  },
+  "license": "LICENSE",
+  "openWhenFinished": true,
+  "quietInstall": true,
+  "linuxCategories": "AudioVideo;Audio;AudioVideoEditing",
+  "files": [],
+  "platforms": {
+    "win-x64": {
+      "program": "Pluperfect.VGMusicEditor",
+      "files": [
+        {
+          "from": "artifacts/win-x64",
+          "to": "",
+          "part": ""
+        }
+      ]
+    },
+    "osx-x64": {
+      "program": "Pluperfect.VGMusicEditor",
+      "files": [
+        {
+          "from": "artifacts/osx-x64",
+          "to": "",
+          "part": ""
+        }
+      ]
+    },
+    "linux-x64": {
+      "program": "Pluperfect.VGMusicEditor",
+      "files": [
+        {
+          "from": "artifacts/linux-x64",
+          "to": "",
+          "part": ""
+        }
+      ]
+    }
+  },
+  "parts": [],
+  "shortcuts": [
+    {
+      "name": "VG Music Editor",
+      "program": "Pluperfect.VGMusicEditor",
+      "menu": true,
+      "desktop": true
+    }
+  ],
+  "fileTypes": [],
+  "output": {
+    "folder": "artifacts/dist",
+    "fileName": ""
+  }
+}

@@ -1,6 +1,7 @@
 # Pluperfect.VGMusicEditor
 
 [![Build](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/build.yml/badge.svg)](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/build.yml)
+[![Release](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/release.yml/badge.svg)](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/release.yml)
 
 Turns MP3 and WAV files into looping OGG Vorbis tracks for games: trim the dead air, mark where the loop
 starts and ends, hear the seam, and export.
@@ -10,6 +11,20 @@ starts and ends, hear the seam, and export.
 | `src/Pluperfect.VGMusicEditor` | The Avalonia app, with OpenAL playback |
 | `src/Pluperfect.VGMusicEditor.Audio` | Reading, trimming, loop tags, marks files, and OGG export |
 | `tests/Pluperfect.VGMusicEditor.Tests` | NUnit tests for the audio library |
+
+## Installing
+
+Download the installer for your computer from [Releases](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/releases).
+The installers are not signed yet, so Windows and macOS warn before opening one.
+
+| Computer | Installer | Opening it |
+|---|---|---|
+| Windows | `vgmusiceditor-<version>-win-x64-Setup.exe` | When Windows says it protected your PC, choose **More info**, then **Run anyway**. If the browser holds the download, choose **Keep**. |
+| macOS | `vgmusiceditor-<version>-osx-x64-Setup.tar.gz` | Open it to get `VG Music Editor Setup.app`, and open that. When macOS says it cannot check the app, choose **Done**, then open **System Settings → Privacy & Security** and choose **Open Anyway** beside its name. On macOS 14 or earlier, Control-click the app and choose **Open** instead. |
+| Linux | `vgmusiceditor-<version>-linux-x64-Setup.tar.gz` | Extract it and run `vgmusiceditor-Setup`. |
+
+It installs for you alone, with no administrator. To uninstall, use Installed apps on Windows, or open the
+installer again and choose **Uninstall**.
 
 ## Using it
 
@@ -44,6 +59,32 @@ A file without them loops whole.
 ```bash
 dotnet build Pluperfect.VGMusicEditor.slnx
 ```
+
+## Releasing
+
+A tag such as `v1.0.0` runs `release.yml`, which makes offline installers for Windows, Linux, and macOS with
+[Pluperfect.Installer](https://github.com/mnwachukwu/Pluperfect.Installer) and attaches them to a GitHub
+release. `VGMusicEditor.installer` is the installers' project: open it in Pluperfect Installer to change
+what they install and how they look.
+
+To make them here, with Pluperfect.Installer checked out beside this repository, publish the setup programs
+once:
+
+```bash
+dotnet msbuild D:\Repos\Pluperfect.Installer\build\Dist.proj -t:Setups
+```
+
+Then publish the editor for each platform into `artifacts\<platform>`, and make the installers:
+
+```bash
+foreach ($rid in 'win-x64', 'linux-x64', 'osx-x64') { dotnet publish D:\Repos\Pluperfect.VGMusicEditor\src\Pluperfect.VGMusicEditor\Pluperfect.VGMusicEditor.csproj -c Release -r $rid --self-contained -p:Version=1.0.0 -p:DebugType=none -o "D:\Repos\Pluperfect.VGMusicEditor\artifacts\$rid" --nologo }
+```
+
+```bash
+dotnet run --project D:\Repos\Pluperfect.Installer\src\Pluperfect.Installer.Cli -c Release -- build D:\Repos\Pluperfect.VGMusicEditor\VGMusicEditor.installer --version 1.0.0 --setup D:\Repos\Pluperfect.Installer\artifacts\setup
+```
+
+They land in `artifacts\dist`.
 
 ## Licenses
 

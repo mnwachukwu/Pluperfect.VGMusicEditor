@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Make the installers
+    # Only Windows can put the icon in the Windows setup program, and it makes the Linux and macOS installers too.
+    runs-on: windows-latest
+
+    steps:
+      # The setup programs and the command line that makes the installers come from Pluperfect.Installer.
+      - uses: actions/checkout@v5
+        with:
+          path: Pluperfect.VGMusicEditor
+
+      - uses: actions/checkout@v5
+        with:
+          repository: mnwachukwu/Pluperfect.Installer
+          path: Pluperfect.Installer
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: Pluperfect.VGMusicEditor/global.json
+
+      - name: Publish the setup programs
+        shell: pwsh
+        run: dotnet msbuild "$env:GITHUB_WORKSPACE/Pluperfect.Installer/build/Dist.proj" -t:Setups -nologo
+
+      - name: Publish the editor
+        working-directory: Pluperfect.VGMusicEditor
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          foreach ($rid in 'win-x64', 'linux-x64', 'osx-x64') {
+            dotnet publish src/Pluperfect.VGMusicEditor/Pluperfect.VGMusicEditor.csproj -c Release -r $rid --self-contained "-p:Version=$version" -p:DebugType=none -o "artifacts/$rid" --nologo
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Make the installers
+        working-directory: Pluperfect.VGMusicEditor
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          dotnet run --project "$env:GITHUB_WORKSPACE/Pluperfect.Installer/src/Pluperfect.Installer.Cli" -c Release -- build VGMusicEditor.installer --version $version --setup "$env:GITHUB_WORKSPACE/Pluperfect.Installer/artifacts/setup"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Attach them to a release
+        working-directory: Pluperfect.VGMusicEditor
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem artifacts/dist).FullName --title $env:GITHUB_REF_NAME --generate-notes

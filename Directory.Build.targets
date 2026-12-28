@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- A Release publish carries no debug symbols, including the native ones that packages bring. -->
+  <Target Name="OmitSymbolsFromRelease" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

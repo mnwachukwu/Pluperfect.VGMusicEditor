@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <RuntimeIdentifiers>win-x64;linux-x64;osx-x64</RuntimeIdentifiers>
     <!-- The OpenAL imports pass arrays. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <!-- A binding to a missing property fails the build; every binding scope needs an x:DataType. -->
