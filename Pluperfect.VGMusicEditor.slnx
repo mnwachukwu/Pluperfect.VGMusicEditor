@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Pluperfect.VGMusicEditor.Audio/Pluperfect.VGMusicEditor.Audio.csproj" />
+    <Project Path="src/Pluperfect.VGMusicEditor/Pluperfect.VGMusicEditor.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Pluperfect.VGMusicEditor.Tests/Pluperfect.VGMusicEditor.Tests.csproj" />
+  </Folder>
+</Solution>

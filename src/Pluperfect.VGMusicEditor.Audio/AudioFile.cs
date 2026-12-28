@@ -1,0 +1,40 @@
+using NLayer;
+
+namespace Pluperfect.VGMusicEditor.Audio;
+
+/// <summary>The source files the editor opens: MP3 and WAV.</summary>
+public static class AudioFile
+{
+    public static IReadOnlyList<string> Extensions { get; } = [".mp3", ".wav"];
+
+    public static bool IsSupported(string path) =>
+        Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The supported files directly in <paramref name="folder"/>, by name.</summary>
+    public static IReadOnlyList<string> InFolder(string folder) =>
+        [.. Directory.EnumerateFiles(folder).Where(IsSupported).Order(StringComparer.OrdinalIgnoreCase)];
+
+    public static PcmAudio Read(string path) => Path.GetExtension(path).ToUpperInvariant() switch
+    {
+        ".MP3" => ReadMp3(path),
+        ".WAV" => WavFile.Read(path),
+        _ => throw new InvalidDataException($"{Path.GetFileName(path)} is not an MP3 or a WAV."),
+    };
+
+    private static PcmAudio ReadMp3(string path)
+    {
+        using var mp3 = new MpegFile(path);
+        int channels = mp3.Channels;
+        var samples = new float[mp3.SampleRate * channels * 60];
+        int filled = 0, read;
+
+        while ((read = mp3.ReadSamples(samples, filled, Math.Min(samples.Length - filled, mp3.SampleRate * channels))) > 0)
+        {
+            filled += read;
+            if (filled == samples.Length) Array.Resize(ref samples, samples.Length * 2);
+        }
+
+        Array.Resize(ref samples, filled);
+        return new PcmAudio(samples, channels, mp3.SampleRate);
+    }
+}

@@ -1,0 +1,23 @@
+# --- .NET ------------------------------------------------------------------
+[Bb]in/
+[Oo]bj/
+.vs/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+artifacts/
+
+# --- Test and coverage output ----------------------------------------------
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+
+# --- Operating system ------------------------------------------------------
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- Not ignored, deliberately ---------------------------------------------
+# packages.lock.json IS committed. RestorePackagesWithLockFile is on and CI
+# restores locked, so the lock file is what makes a restore reproducible.

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="NLayer" />
+    <PackageReference Include="OggVorbisEncoder" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pluperfect.VGMusicEditor.Tests" />
+  </ItemGroup>
+
+</Project>
