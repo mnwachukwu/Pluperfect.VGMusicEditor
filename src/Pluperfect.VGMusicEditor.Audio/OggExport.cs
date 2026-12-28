@@ -40,6 +40,13 @@ public static class OggExport
         var block = new float[audio.Channels][];
         for (int c = 0; c < audio.Channels; c++) block[c] = new float[BlockFrames];
 
+        // OggVorbisEncoder 1.2.2 drops the first half long block it is given, so that much silence goes first.
+        for (int lead = info.CodecSetup.BlockSizes[1] / 2; lead > 0; lead -= BlockFrames)
+        {
+            state.WriteData(block, Math.Min(BlockFrames, lead), 0);
+            Drain(state, ogg, output);
+        }
+
         for (long frame = marks.TrimStart; frame < marks.TrimEnd; frame += BlockFrames)
         {
             int count = (int)Math.Min(BlockFrames, marks.TrimEnd - frame);

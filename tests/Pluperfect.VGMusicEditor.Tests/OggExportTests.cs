@@ -62,6 +62,31 @@ public class OggExportTests
     }
 
     [Test]
+    public void ASoundOneSecondIn_IsOneSecondIn_AndTheEndIsKept()
+    {
+        const int Rate = 44100;
+        var samples = new float[Rate * 2 * 2];
+        for (int f = Rate; f < Rate * 2; f++)
+            samples[f * 2] = samples[f * 2 + 1] = 0.5f * MathF.Sin(2 * MathF.PI * 440 * (f - Rate) / Rate);
+
+        using var folder = TestAudio.Folder();
+        string path = folder.File("track.ogg");
+        OggExport.Write(new PcmAudio(samples, 2, Rate), TrackMarks.Whole(Rate * 2), path);
+
+        using var reader = new VorbisReader(path);
+        var decoded = new float[samples.Length + 8192];
+        int total = 0, read;
+        while ((read = reader.ReadSamples(decoded, total, decoded.Length - total)) > 0) total += read;
+        int firstLoudFrame = Array.FindIndex(decoded, s => Math.Abs(s) > 0.25f) / 2;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstLoudFrame, Is.InRange(Rate - 32, Rate + 32), "the tone starts a second in, where it was");
+            Assert.That(total / 2, Is.EqualTo(Rate * 2), "every frame decodes, none lost at either end");
+        });
+    }
+
+    [Test]
     public void MarksWithAProblem_AreRefused_AndNothingIsWritten()
     {
         using var folder = TestAudio.Folder();

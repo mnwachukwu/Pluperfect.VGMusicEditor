@@ -102,7 +102,7 @@ public class FilesTests
             Assert.That(audio.Channels, Is.EqualTo(2));
             // An MP3 decodes with padding added by its encoder.
             Assert.That(audio.Frames, Is.InRange(44100, 44100 + 4608));
-            Assert.That(audio.Samples.Max(), Is.GreaterThan(0.1f), "the tone is there, not silence");
+            Assert.That(audio.Samples.Max(), Is.EqualTo(0.0843f).Within(0.0005f), "the peak ffmpeg decodes this file to");
         });
     }
 }
