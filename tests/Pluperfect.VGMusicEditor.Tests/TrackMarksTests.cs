@@ -56,6 +56,63 @@ public class TrackMarksTests
         new TrackMarks(0, 1000, loopStart, loopEnd) { Cuts = [new Cut(100, 200), new Cut(start, end)] }.Problem(frames: 1000);
 
     [Test]
+    public void ACutAdded_JoinsTheCutsItOverlapsOrTouches_AndKeepsThemInOrder()
+    {
+        var marks = new TrackMarks(0, 1000) { Cuts = [new Cut(100, 200), new Cut(300, 400)] };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(marks.WithCut(new Cut(150, 300)).Cuts, Is.EqualTo(new[] { new Cut(100, 400) }));
+            Assert.That(marks.WithCut(new Cut(500, 600)).WithCut(new Cut(0, 50)).Cuts,
+                        Is.EqualTo(new[] { new Cut(0, 50), new Cut(100, 200), new Cut(300, 400), new Cut(500, 600) }));
+        });
+    }
+
+    private static readonly TrackMarks Marked = new(100, 1000, LoopStart: 300, LoopEnd: 800) { Cuts = [new Cut(400, 500)] };
+
+    [TestCase(LoopMark.Start, 450, ExpectedResult = 400)]
+    [TestCase(LoopMark.Start, 900, ExpectedResult = 400)]
+    [TestCase(LoopMark.Start, 0, ExpectedResult = 100)]
+    [TestCase(LoopMark.End, 450, ExpectedResult = 500)]
+    [TestCase(LoopMark.End, 2000, ExpectedResult = 1000)]
+    public long? ADraggedLoopMark_StopsAtTheTrim_AndTheCutBesideIt(LoopMark mark, long frame)
+    {
+        var dragged = Marked.LoopMarkDraggedTo(mark, frame, frames: 1000);
+        return mark == LoopMark.Start ? dragged?.LoopStart : dragged?.LoopEnd;
+    }
+
+    [TestCase(true, 900, ExpectedResult = 800)]
+    [TestCase(true, 350, ExpectedResult = 401)]
+    [TestCase(false, 100, ExpectedResult = 300)]
+    public long? ADraggedCutEdge_StopsAtTheLoopMarks_AndItsOtherEdge(bool end, long frame)
+    {
+        var cut = Marked.CutEdgeDraggedTo(0, end, frame, frames: 1000)?.Cuts[0];
+        return end ? cut?.End : cut?.Start;
+    }
+
+    [TestCase(false, 900, ExpectedResult = 300)]
+    [TestCase(true, 0, ExpectedResult = 800)]
+    [TestCase(true, 5000, ExpectedResult = 2000)]
+    public long? ADraggedTrimEdge_StopsAtTheTracksEdge_AndTheFirstLineInside(bool end, long frame)
+    {
+        var dragged = Marked.TrimEdgeDraggedTo(end, frame, frames: 2000);
+        return end ? dragged?.TrimEnd : dragged?.TrimStart;
+    }
+
+    [Test]
+    public void ADraggedLine_StopsOneFrameShort_OfLeavingNothingOfTheLoop_OrNothingToPlay()
+    {
+        var loopFromACut = new TrackMarks(0, 1000, LoopStart: 300, LoopEnd: 800) { Cuts = [new Cut(300, 400)] };
+        var cutFromTheStart = new TrackMarks(0, 1000) { Cuts = [new Cut(0, 500)] };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(loopFromACut.CutEdgeDraggedTo(0, end: true, 900, frames: 1000)?.Cuts[0].End, Is.EqualTo(799));
+            Assert.That(cutFromTheStart.TrimEdgeDraggedTo(end: true, 0, frames: 1000)?.TrimEnd, Is.EqualTo(501));
+        });
+    }
+
+    [Test]
     public void ALoneLoopMark_CannotSitInsideACut_AndCutsCannotTakeEverything()
     {
         var loneMark = new TrackMarks(0, 1000, LoopStart: 150) { Cuts = [new Cut(100, 200)] };

@@ -38,7 +38,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
         if (_buffer != 0) alDeleteBuffers(1, ref _buffer);
         alGenBuffers(1, out _buffer);
 
-        var pcm = ToPcm16(audio, marks);
+        var pcm = audio.KeptPcm16(marks);
         alBufferData(_buffer, audio.Channels == 1 ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16, pcm, pcm.Length * sizeof(short), audio.SampleRate);
 
         // Loop points have to be set before the buffer is attached to a source.
@@ -79,19 +79,6 @@ internal sealed partial class OpenAlPlayer : IDisposable
         alcCloseDevice(_device);
         _context = _device = IntPtr.Zero;
         _source = _buffer = 0;
-    }
-
-    private static short[] ToPcm16(PcmAudio audio, TrackMarks marks)
-    {
-        var pcm = new short[checked((int)(marks.KeptLength * audio.Channels))];
-        int i = 0;
-        foreach (var (start, end) in marks.Kept())
-        {
-            for (long at = start * audio.Channels; at < end * audio.Channels; at++)
-                pcm[i++] = (short)Math.Clamp((int)MathF.Round(audio.Samples[at] * short.MaxValue), short.MinValue, short.MaxValue);
-        }
-
-        return pcm;
     }
 
     private void Open()

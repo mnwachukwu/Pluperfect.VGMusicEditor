@@ -111,6 +111,72 @@ public sealed record TrackMarks(long TrimStart, long TrimEnd, long? LoopStart = 
     public (long Start, long Length)? LoopTags() =>
         LoopStart is { } start && LoopEnd is { } end ? (ToKept(start), ToKept(end) - ToKept(start)) : null;
 
+    /// <summary>These marks with <paramref name="cut"/> added, joined with any cut it overlaps or touches.</summary>
+    public TrackMarks WithCut(Cut cut)
+    {
+        var joined = new List<Cut>();
+        foreach (var next in Cuts.Append(cut).OrderBy(i => i.Start))
+        {
+            if (joined.Count > 0 && next.Start <= joined[^1].End) joined[^1] = joined[^1] with { End = Math.Max(joined[^1].End, next.End) };
+            else joined.Add(next);
+        }
+
+        return this with { Cuts = [.. joined] };
+    }
+
+    /// <summary>
+    /// <paramref name="mark"/> dragged to <paramref name="frame"/>, stopping at the trim, the other loop mark, and the cuts
+    /// either side of it; null when it has nowhere to go.
+    /// </summary>
+    public TrackMarks? LoopMarkDraggedTo(LoopMark mark, long frame, long frames)
+    {
+        bool start = mark == LoopMark.Start;
+        if ((start ? LoopStart : LoopEnd) is not { } now) return null;
+
+        var (low, high) = start
+            ? (Math.Max(TrimStart, CutEndAtOrBefore(now)), Math.Min(CutStartAtOrAfter(now), (LoopEnd ?? TrimEnd) - 1))
+            : (Math.Max(CutEndAtOrBefore(now), (LoopStart ?? TrimStart) + 1), Math.Min(TrimEnd, CutStartAtOrAfter(now)));
+
+        return Placed(f => start ? this with { LoopStart = f } : this with { LoopEnd = f }, frame, low, high, start ? -1 : 1, frames);
+    }
+
+    /// <summary>
+    /// One edge of the cut at <paramref name="index"/> dragged to <paramref name="frame"/>, stopping at the trim, the cut's
+    /// other edge, the cuts beside it, and the loop marks; null when it has nowhere to go.
+    /// </summary>
+    public TrackMarks? CutEdgeDraggedTo(int index, bool end, long frame, long frames)
+    {
+        if (index < 0 || index >= Cuts.Count) return null;
+        var cut = Cuts[index];
+        long[] loop = [.. new[] { LoopStart, LoopEnd }.OfType<long>()];
+        var (low, high) = end
+            ? (cut.Start + 1, loop.Where(i => i > cut.Start).Append(index + 1 < Cuts.Count ? Cuts[index + 1].Start : TrimEnd).Min())
+            : (loop.Where(i => i < cut.End).Append(index > 0 ? Cuts[index - 1].End : TrimStart).Max(), cut.End - 1);
+
+        TrackMarks At(long f)
+        {
+            var cuts = Cuts.ToArray();
+            cuts[index] = end ? cut with { End = f } : cut with { Start = f };
+            return this with { Cuts = cuts };
+        }
+
+        return Placed(At, frame, low, high, end ? -1 : 1, frames);
+    }
+
+    /// <summary>
+    /// A trim edge dragged to <paramref name="frame"/>, stopping at the track's edge, the other trim edge, and the first
+    /// loop mark or cut; null when it has nowhere to go.
+    /// </summary>
+    public TrackMarks? TrimEdgeDraggedTo(bool end, long frame, long frames)
+    {
+        long[] inside = [.. new[] { LoopStart, LoopEnd }.OfType<long>(), .. Cuts.SelectMany(i => new[] { i.Start, i.End })];
+        var (low, high) = end
+            ? (inside.Append(TrimStart + 1).Max(), frames)
+            : (0L, inside.Append(TrimEnd - 1).Min());
+
+        return Placed(f => end ? this with { TrimEnd = f } : this with { TrimStart = f }, frame, low, high, end ? 1 : -1, frames);
+    }
+
     public bool Equals(TrackMarks? other) =>
         other is not null && TrimStart == other.TrimStart && TrimEnd == other.TrimEnd && LoopStart == other.LoopStart
         && LoopEnd == other.LoopEnd && Cuts.SequenceEqual(other.Cuts);
@@ -118,4 +184,19 @@ public sealed record TrackMarks(long TrimStart, long TrimEnd, long? LoopStart = 
     public override int GetHashCode() => HashCode.Combine(TrimStart, TrimEnd, LoopStart, LoopEnd, Cuts.Count);
 
     private static bool Inside(Cut cut, long? frame) => frame is { } f && f > cut.Start && f < cut.End;
+
+    // At its limit a line can leave nothing to play, or nothing of the loop; one frame short of it always leaves one.
+    private static TrackMarks? Placed(Func<long, TrackMarks> at, long frame, long low, long high, int back, long frames)
+    {
+        if (low > high) return null;
+        long placed = Math.Clamp(frame, low, high);
+        var marks = at(placed);
+        if (marks.EditProblem(frames) is null) return marks;
+        marks = at(placed + back);
+        return marks.EditProblem(frames) is null ? marks : null;
+    }
+
+    private long CutEndAtOrBefore(long frame) => Cuts.Where(i => i.End <= frame).Select(i => i.End).DefaultIfEmpty(TrimStart).Max();
+
+    private long CutStartAtOrAfter(long frame) => Cuts.Where(i => i.Start >= frame).Select(i => i.Start).DefaultIfEmpty(TrimEnd).Min();
 }

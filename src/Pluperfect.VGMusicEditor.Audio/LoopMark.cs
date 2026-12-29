@@ -1,4 +1,4 @@
-namespace Pluperfect.VGMusicEditor.ViewModels;
+namespace Pluperfect.VGMusicEditor.Audio;
 
 public enum LoopMark
 {

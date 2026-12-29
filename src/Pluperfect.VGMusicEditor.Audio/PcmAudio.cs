@@ -27,4 +27,19 @@ public sealed class PcmAudio
     public TimeSpan TimeOf(long frame) => TimeSpan.FromSeconds((double)frame / SampleRate);
 
     public long FrameOf(TimeSpan time) => Math.Clamp((long)Math.Round(time.TotalSeconds * SampleRate), 0, Frames);
+
+    /// <summary>The frames <paramref name="marks"/> keep, in order, as interleaved 16-bit samples.</summary>
+    public short[] KeptPcm16(TrackMarks marks)
+    {
+        ArgumentNullException.ThrowIfNull(marks);
+        var pcm = new short[checked((int)(marks.KeptLength * Channels))];
+        int i = 0;
+        foreach (var (start, end) in marks.Kept())
+        {
+            for (long at = start * Channels; at < end * Channels; at++)
+                pcm[i++] = (short)Math.Clamp((int)MathF.Round(Samples[at] * short.MaxValue), short.MinValue, short.MaxValue);
+        }
+
+        return pcm;
+    }
 }

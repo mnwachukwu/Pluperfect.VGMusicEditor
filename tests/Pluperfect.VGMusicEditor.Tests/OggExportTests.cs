@@ -128,7 +128,7 @@ public class OggExportTests
     }
 
     [Test]
-    public void AnUntrimmedOgg_KeepsItsAudio_AndTakesTheNewLoop_WhileATrimmedOneIsEncodedAgain()
+    public void AnUntrimmedOgg_KeepsItsAudio_AndTakesTheNewLoop_WhileATrimmedOrCutOneIsEncodedAgain()
     {
         using var folder = TestAudio.Folder();
         string source = folder.File("theme.ogg");
@@ -139,6 +139,8 @@ public class OggExportTests
         OggExport.Write(source, audio, new TrackMarks(0, audio.Frames, 11025, 44100), kept);
         string trimmed = folder.File("trimmed.ogg");
         OggExport.Write(source, audio, new TrackMarks(4410, audio.Frames), trimmed);
+        string cut = folder.File("cut.ogg");
+        OggExport.Write(source, audio, new TrackMarks(0, audio.Frames) { Cuts = [new Cut(4410, 8820)] }, cut);
 
         using var tags = new VorbisReader(kept);
         Assert.Multiple(() =>
@@ -146,6 +148,7 @@ public class OggExportTests
             Assert.That(AudioFile.Read(kept).Samples, Is.EqualTo(audio.Samples), "the same audio, not encoded again");
             Assert.That((tags.Tags.GetTagSingle("LOOPSTART", false), tags.Tags.GetTagSingle("LOOPLENGTH", false)), Is.EqualTo(("11025", "33075")));
             Assert.That(AudioFile.Read(trimmed).Frames, Is.EqualTo(audio.Frames - 4410), "the trim needs the encoder");
+            Assert.That(AudioFile.Read(cut).Frames, Is.EqualTo(audio.Frames - 4410), "so does a cut");
         });
     }
 }
