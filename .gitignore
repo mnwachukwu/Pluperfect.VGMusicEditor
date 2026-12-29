@@ -18,6 +18,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
+# --- Working notes ---------------------------------------------------------
+/docs/TaskBoard.md
+
 # --- Not ignored, deliberately ---------------------------------------------
 # packages.lock.json IS committed. RestorePackagesWithLockFile is on and CI
 # restores locked, so the lock file is what makes a restore reproducible.
