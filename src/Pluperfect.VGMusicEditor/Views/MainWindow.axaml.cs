@@ -29,6 +29,7 @@ public partial class MainWindow : Window
         Waveform.SeekEnded = _vm.EndScrub;
         Waveform.LoopMarkDragged = _vm.DragLoopMark;
         Waveform.CutEdgeDragged = _vm.DragCutEdge;
+        Waveform.TrimEdgeDragged = _vm.DragTrimEdge;
         Waveform.MarkDropped = _vm.DropMark;
         Waveform.LoopMarkCleared = _vm.ClearLoopMark;
         Waveform.CutRemoved = _vm.RemoveCut;

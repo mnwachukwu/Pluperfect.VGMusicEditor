@@ -52,7 +52,7 @@
       </DockPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,8,0,0">
-        <TextBlock Text="Click or drag on the waveform to move the play position. Drag a green line or a dashed red line to move it, or double-click it to clear it. Scroll to zoom; scroll with Shift held, drag with the right button, or use the bar under the waveform to move along."
+        <TextBlock Text="Click or drag on the waveform to move the play position. Drag a red or green line to move it, and double-click a green or dashed red line to clear it. Scroll to zoom; scroll with Shift held, drag with the right button, or use the bar under the waveform to move along."
                    Opacity="0.7" TextWrapping="Wrap" />
         <TextBlock Text="Red: trim. Dashed red: cut. Green: loop. Gray: after the loop end, left out of the export. White: play position. Click the time to copy it."
                    Opacity="0.7" TextWrapping="Wrap" Margin="0,0,0,6" />

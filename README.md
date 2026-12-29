@@ -36,12 +36,13 @@ installer again and choose **Uninstall**.
    to move along. The waveform keeps the play position centered until it is moved along by hand; **Recenter**, in
    its corner, follows it again, and so does clicking on the waveform. The time line above the waveform labels the
    part in view. Click the time above it to copy the time.
-3. **Set Trim Start** and **Set Trim End** mark the edges of what is kept. **Set Cut Start**, then **Set Cut End**,
-   cut a stretch out of the middle, joining the audio either side; mark as many as needed. A cut is darkened, with
-   dashed red edges. Drag an edge to move it, or double-click it to remove that cut; **Clear Cuts** removes them
-   all. **Set Loop Start** and **Set Loop End** mark the part that repeats, outside any cut. Drag a green loop line
-   to shift it, or double-click it to clear it. **Clear Loop Start**, **Clear Loop End**, and **Clear Loop** clear
-   one loop mark or both. Past the loop end is shaded gray: the game never plays it, and the export leaves it out.
+3. **Set Trim Start** and **Set Trim End** mark the edges of what is kept; once set, a red trim line can be dragged
+   to move it. **Set Cut Start**, then **Set Cut End**, cut a stretch out of the middle, joining the audio either
+   side; mark as many as needed. A cut is darkened, with dashed red edges. Drag an edge to move it, or double-click
+   it to remove that cut; **Clear Cuts** removes them all. **Set Loop Start** and **Set Loop End** mark the part
+   that repeats, outside any cut. Drag a green loop line to shift it, or double-click it to clear it. **Clear Loop
+   Start**, **Clear Loop End**, and **Clear Loop** clear one loop mark or both. A dragged line stops at any line it
+   meets. Past the loop end is shaded gray: the game never plays it, and the export leaves it out.
 4. **Play** plays the whole file, and the same button stops it. With **Preview** ticked it plays the track as
    trimmed, starting and stopping at the trim marks and skipping the cuts. With **Loop** ticked it stops at the loop
    end; from where it stops, it starts over. With **Repeat** ticked it goes round instead, continuing from the loop

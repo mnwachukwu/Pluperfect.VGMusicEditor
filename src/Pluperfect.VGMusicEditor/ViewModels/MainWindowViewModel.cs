@@ -336,33 +336,53 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_resumeAfterScrub) Resume();
     }
 
-    /// <summary>Moves a loop mark while it is dragged, kept inside the trim, on its side of the other mark, and out of the cuts; saved when dropped.</summary>
+    /// <summary>Moves a loop mark while it is dragged, stopping at the trim, the other mark, and the edges of the cuts beside it; saved when dropped.</summary>
     public void DragLoopMark(LoopMark mark, long frame)
     {
         if (Marks is not { } marks) return;
-        var (low, high) = mark == LoopMark.Start
-            ? (marks.TrimStart, (marks.LoopEnd ?? marks.TrimEnd) - 1)
-            : ((marks.LoopStart ?? marks.TrimStart) + 1, marks.TrimEnd);
+        bool start = mark == LoopMark.Start;
+        if ((start ? marks.LoopStart : marks.LoopEnd) is not { } now) return;
+
+        var (low, high) = start
+            ? (Math.Max(marks.TrimStart, CutEndAtOrBefore(marks, now)), Math.Min(CutStartAtOrAfter(marks, now), (marks.LoopEnd ?? marks.TrimEnd) - 1))
+            : (Math.Max(CutEndAtOrBefore(marks, now), (marks.LoopStart ?? marks.TrimStart) + 1), Math.Min(marks.TrimEnd, CutStartAtOrAfter(marks, now)));
         if (low > high) return;
 
-        frame = Math.Clamp(frame, low, high);
-        Moved(mark == LoopMark.Start ? marks with { LoopStart = frame } : marks with { LoopEnd = frame });
+        PlaceLine(f => start ? marks with { LoopStart = f } : marks with { LoopEnd = f }, Math.Clamp(frame, low, high), start ? -1 : 1);
     }
 
-    /// <summary>Moves one edge of a cut while it is dragged, kept inside the trim and between its other edge and the cuts beside it; saved when dropped.</summary>
+    /// <summary>Moves one edge of a cut while it is dragged, stopping at the trim, its other edge, the cuts beside it, and the loop marks; saved when dropped.</summary>
     public void DragCutEdge(int index, bool end, long frame)
     {
         if (Marks is not { } marks || index < 0 || index >= marks.Cuts.Count) return;
         var cut = marks.Cuts[index];
+        long[] loop = [.. new[] { marks.LoopStart, marks.LoopEnd }.OfType<long>()];
         var (low, high) = end
-            ? (cut.Start + 1, index + 1 < marks.Cuts.Count ? marks.Cuts[index + 1].Start : marks.TrimEnd)
-            : (index > 0 ? marks.Cuts[index - 1].End : marks.TrimStart, cut.End - 1);
+            ? (cut.Start + 1, loop.Where(i => i > cut.Start).Append(index + 1 < marks.Cuts.Count ? marks.Cuts[index + 1].Start : marks.TrimEnd).Min())
+            : (loop.Where(i => i < cut.End).Append(index > 0 ? marks.Cuts[index - 1].End : marks.TrimStart).Max(), cut.End - 1);
         if (low > high) return;
 
-        frame = Math.Clamp(frame, low, high);
-        var cuts = marks.Cuts.ToArray();
-        cuts[index] = end ? cut with { End = frame } : cut with { Start = frame };
-        Moved(marks with { Cuts = cuts });
+        TrackMarks At(long f)
+        {
+            var cuts = marks.Cuts.ToArray();
+            cuts[index] = end ? cut with { End = f } : cut with { Start = f };
+            return marks with { Cuts = cuts };
+        }
+
+        PlaceLine(At, Math.Clamp(frame, low, high), end ? -1 : 1);
+    }
+
+    /// <summary>Moves a trim edge while it is dragged, kept between the track's edge and the nearest loop mark or cut; saved when dropped.</summary>
+    public void DragTrimEdge(bool end, long frame)
+    {
+        if (Audio is not { } audio || Marks is not { } marks) return;
+        long[] inside = [.. new[] { marks.LoopStart, marks.LoopEnd }.OfType<long>(), .. marks.Cuts.SelectMany(i => new[] { i.Start, i.End })];
+        var (low, high) = end
+            ? (inside.Append(marks.TrimStart + 1).Max(), audio.Frames)
+            : (0L, inside.Append(marks.TrimEnd - 1).Min());
+        if (low > high) return;
+
+        PlaceLine(f => end ? marks with { TrimEnd = f } : marks with { TrimStart = f }, Math.Clamp(frame, low, high), end ? 1 : -1);
     }
 
     public void DropMark()
@@ -452,7 +472,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    // A drag that would break a rule, such as a loop mark inside a cut, stops where it was.
+    // At its limit a line can leave nothing to play, or nothing of the loop; one frame short of it always leaves one.
+    private void PlaceLine(Func<long, TrackMarks> at, long frame, int back)
+    {
+        if (Audio is not { } audio) return;
+        var placed = at(frame);
+        Moved(placed.EditProblem(audio.Frames) is null ? placed : at(frame + back));
+    }
+
+    private static long CutEndAtOrBefore(TrackMarks marks, long frame) =>
+        marks.Cuts.Where(i => i.End <= frame).Select(i => i.End).DefaultIfEmpty(marks.TrimStart).Max();
+
+    private static long CutStartAtOrAfter(TrackMarks marks, long frame) =>
+        marks.Cuts.Where(i => i.Start >= frame).Select(i => i.Start).DefaultIfEmpty(marks.TrimEnd).Min();
+
     private void Moved(TrackMarks moved)
     {
         if (Audio is not { } audio || moved.EditProblem(audio.Frames) is not null) return;

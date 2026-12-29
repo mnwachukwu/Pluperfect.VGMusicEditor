@@ -12,7 +12,7 @@ namespace Pluperfect.VGMusicEditor.Views;
 /// <summary>
 /// A track's waveform under a time line, with its trim, cuts, loop, and play position. The wheel zooms around the
 /// pointer, Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position, or
-/// the loop mark or cut edge it was pressed on. Double-clicking a loop mark clears it, and a cut edge removes its cut.
+/// the trim, loop, or cut line it was pressed on. Double-clicking a loop mark clears it, and a cut edge removes its cut.
 /// The view keeps the play position centered until it is scrolled by hand.
 /// </summary>
 public sealed class WaveformView : Control
@@ -147,7 +147,10 @@ public sealed class WaveformView : Control
     /// <summary>Called with a cut's index, whether its end edge is the one held, and the frame under the pointer while it is dragged.</summary>
     public Action<int, bool, long>? CutEdgeDragged { get; set; }
 
-    /// <summary>Called when a dragged loop mark or cut edge is let go.</summary>
+    /// <summary>Called with whether the trim end is the one held, and the frame under the pointer while it is dragged.</summary>
+    public Action<bool, long>? TrimEdgeDragged { get; set; }
+
+    /// <summary>Called when a dragged trim, loop, or cut line is let go.</summary>
     public Action? MarkDropped { get; set; }
 
     /// <summary>Called when a loop mark is double-clicked.</summary>
@@ -210,7 +213,7 @@ public sealed class WaveformView : Control
         var point = e.GetCurrentPoint(this);
         if (point.Properties.IsLeftButtonPressed && GrabAt(point.Position.X) is { } grab)
         {
-            if (e.ClickCount == 2)
+            if (e.ClickCount == 2 && !grab.Trim)
             {
                 if (grab.Loop is { } mark) LoopMarkCleared?.Invoke(mark);
                 else CutRemoved?.Invoke(grab.Cut);
@@ -243,7 +246,8 @@ public sealed class WaveformView : Control
 
         if (_grabbed is { } grab)
         {
-            if (grab.Loop is { } mark) LoopMarkDragged?.Invoke(mark, FrameAt(at.X));
+            if (grab.Trim) TrimEdgeDragged?.Invoke(grab.End, FrameAt(at.X));
+            else if (grab.Loop is { } mark) LoopMarkDragged?.Invoke(mark, FrameAt(at.X));
             else CutEdgeDragged?.Invoke(grab.Cut, grab.End, FrameAt(at.X));
         }
         else if (_seeking)
@@ -291,13 +295,13 @@ public sealed class WaveformView : Control
         Recenter();
     }
 
-    /// <summary>A line a press can grab: a loop mark, or the start or end edge of the cut at <see cref="Cut"/>.</summary>
-    private readonly record struct Grab(LoopMark? Loop, int Cut, bool End);
+    /// <summary>A line a press can grab: a trim edge, a loop mark, or the start or end edge of the cut at <see cref="Cut"/>.</summary>
+    private readonly record struct Grab(LoopMark? Loop, int Cut, bool End, bool Trim = false);
 
-    /// <summary>The loop mark or cut edge nearest <paramref name="x"/>, if one is within <see cref="GrabDistance"/>.</summary>
+    /// <summary>The line nearest <paramref name="x"/>, if one is within <see cref="GrabDistance"/>; a trim edge only once it is set.</summary>
     private Grab? GrabAt(double x)
     {
-        if (Marks is not { } marks) return null;
+        if (Marks is not { } marks || Audio is not { } audio) return null;
 
         var lines = new List<(long Frame, Grab Grab)>();
         if (marks.LoopStart is { } loopStart) lines.Add((loopStart, new Grab(LoopMark.Start, -1, false)));
@@ -307,6 +311,9 @@ public sealed class WaveformView : Control
             lines.Add((marks.Cuts[i].Start, new Grab(null, i, false)));
             lines.Add((marks.Cuts[i].End, new Grab(null, i, true)));
         }
+
+        if (marks.TrimStart > 0) lines.Add((marks.TrimStart, new Grab(null, -1, false, Trim: true)));
+        if (marks.TrimEnd < audio.Frames) lines.Add((marks.TrimEnd, new Grab(null, -1, true, Trim: true)));
 
         if (lines.Count == 0) return null;
         var nearest = lines.MinBy(i => Math.Abs(XOf(i.Frame) - x));
