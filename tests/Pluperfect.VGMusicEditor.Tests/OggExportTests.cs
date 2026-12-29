@@ -52,6 +52,20 @@ public class OggExportTests
     }
 
     [Test]
+    public void ALoopStartWhereTheKeptAudioBegins_IsTheExportsFirstFrame_WhetherATrimOrACutTookTheBeginning()
+    {
+        var audio = TestAudio.Tone(seconds: 2);
+        var trimmed = Export(audio, new TrackMarks(TrimStart: 22050, TrimEnd: 88200, LoopStart: 22050, LoopEnd: 66150));
+        var cut = Export(audio, new TrackMarks(TrimStart: 0, TrimEnd: 88200, LoopStart: 22050, LoopEnd: 66150) { Cuts = [new Cut(0, 22050)] });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((trimmed.Frames, trimmed.LoopStart, trimmed.LoopLength), Is.EqualTo((44100L, "0", "44100")), "the beginning trimmed");
+            Assert.That((cut.Frames, cut.LoopStart, cut.LoopLength), Is.EqualTo((44100L, "0", "44100")), "the beginning cut");
+        });
+    }
+
+    [Test]
     public void WithoutALoop_TheFileHasNoLoopTags()
     {
         var ogg = Export(TestAudio.Tone(seconds: 1), TrackMarks.Whole(44100));
