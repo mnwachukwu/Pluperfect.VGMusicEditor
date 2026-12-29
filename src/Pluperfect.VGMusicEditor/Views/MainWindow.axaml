@@ -97,8 +97,14 @@
         </WrapPanel>
       </StackPanel>
 
-      <ScrollBar x:Name="WaveformScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" AllowAutoHide="False"
-                 Margin="0,4,0,0" IsEnabled="{Binding HasAudio}" />
+      <Panel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+        <ScrollBar x:Name="WaveformScroll" Orientation="Horizontal" AllowAutoHide="False" IsEnabled="{Binding HasAudio}" />
+        <views:ScrollBarMarks x:Name="ScrollMarks" IsHitTestVisible="False"
+                              Audio="{Binding Audio}"
+                              Marks="{Binding Marks}"
+                              Playhead="{Binding Playhead}"
+                              PendingCut="{Binding CutStart}" />
+      </Panel>
 
       <Border BorderBrush="#40FFFFFF" BorderThickness="1">
         <Panel>

@@ -34,8 +34,10 @@ installer again and choose **Uninstall**.
 2. Click or drag on the waveform to move the play position, or type a time such as `1:05.250` or `65.25` and press
    **Go To**. Scroll to zoom; scroll with Shift held, drag with the right button, or use the bar under the waveform
    to move along. The waveform keeps the play position centered until it is moved along by hand; **Recenter**, in
-   its corner, follows it again, and so does clicking on the waveform. The time line above the waveform labels the
-   part in view. Click the time above it to copy the time.
+   its corner, follows it again, and so does clicking on the waveform. The bar under the waveform marks the trim
+   and the loop in their colors and darkens each cut between its red edges; while the view is not following, it
+   marks the play position in white too. With the thumb centered on a mark, that line is centered in view. The
+   time line above the waveform labels the part in view. Click the time above it to copy the time.
 3. **Set Trim Start** and **Set Trim End** mark the edges of what is kept; once set, a red trim line can be dragged
    to move it. **Set Cut Start**, then **Set Cut End**, cut a stretch out of the middle, joining the audio either
    side; mark as many as needed. A cut is darkened, with dashed red edges. Drag an edge to move it, or double-click

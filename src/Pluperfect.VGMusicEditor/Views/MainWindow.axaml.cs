@@ -34,7 +34,12 @@ public partial class MainWindow : Window
         Waveform.LoopMarkCleared = _vm.ClearLoopMark;
         Waveform.CutRemoved = _vm.RemoveCut;
         Waveform.ViewChanged = ShowWaveformView;
-        Waveform.FollowChanged = following => RecenterButton.IsVisible = !following;
+        Waveform.FollowChanged = following =>
+        {
+            RecenterButton.IsVisible = !following;
+            ScrollMarks.ShowsPlayhead = !following;
+        };
+        ScrollMarks.Bar = WaveformScroll;
         RecenterButton.Click += (_, _) => Waveform.Recenter();
         WaveformScroll.ValueChanged += (_, e) =>
         {
@@ -65,6 +70,7 @@ public partial class MainWindow : Window
         WaveformScroll.LargeChange = visible * 0.9;
         WaveformScroll.Value = Waveform.ViewStart;
         _showingView = false;
+        ScrollMarks.InvalidateVisual();
     }
 
     private async Task<string?> PickFileAsync()

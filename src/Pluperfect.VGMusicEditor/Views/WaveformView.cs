@@ -43,15 +43,15 @@ public sealed class WaveformView : Control
         AvaloniaProperty.Register<WaveformView, long?>(nameof(PendingCut));
 
     private static readonly ImmutableSolidColorBrush BackgroundBrush = new(Color.Parse("#1B1D22"));
-    private static readonly ImmutableSolidColorBrush TrimmedOut = new(Color.Parse("#B0000000"));
+    internal static readonly ImmutableSolidColorBrush TrimmedOut = new(Color.Parse("#B0000000"));
     private static readonly ImmutableSolidColorBrush LoopTint = new(Color.Parse("#2869F0AE"));
     private static readonly ImmutableSolidColorBrush AfterLoop = new(Color.Parse("#70808080"));
-    private static readonly ImmutablePen CutPen = new(Color.Parse("#FF5252").ToUInt32(), 2, new ImmutableDashStyle([4, 3], 0));
+    internal static readonly ImmutablePen CutPen = new(Color.Parse("#FF5252").ToUInt32(), 2, new ImmutableDashStyle([4, 3], 0));
     private static readonly ImmutablePen WavePen = new(Color.Parse("#4FC3F7").ToUInt32());
     private static readonly ImmutablePen CenterPen = new(Color.Parse("#33FFFFFF").ToUInt32());
-    private static readonly ImmutablePen TrimPen = new(Color.Parse("#FF5252").ToUInt32(), 2);
-    private static readonly ImmutablePen LoopPen = new(Color.Parse("#69F0AE").ToUInt32(), 2);
-    private static readonly ImmutablePen PlayheadPen = new(Colors.White.ToUInt32(), 1.5);
+    internal static readonly ImmutablePen TrimPen = new(Color.Parse("#FF5252").ToUInt32(), 2);
+    internal static readonly ImmutablePen LoopPen = new(Color.Parse("#69F0AE").ToUInt32(), 2);
+    internal static readonly ImmutablePen PlayheadPen = new(Colors.White.ToUInt32(), 1.5);
     private static readonly ImmutableSolidColorBrush RulerBrush = new(Color.Parse("#25282F"));
     private static readonly ImmutableSolidColorBrush RulerTextBrush = new(Color.Parse("#B0FFFFFF"));
     private static readonly ImmutablePen TickPen = new(Color.Parse("#80FFFFFF").ToUInt32());
