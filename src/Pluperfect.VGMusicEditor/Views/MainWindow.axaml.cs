@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Pluperfect.VGMusicEditor.Audio;
@@ -21,9 +22,13 @@ public partial class MainWindow : Window
         _vm.PickFile = PickFileAsync;
         _vm.PickFolder = PickFolderAsync;
         _vm.Confirm = question => new ConfirmWindow(question).ShowDialog<bool>(this);
+        _vm.CopyText = text => Clipboard?.SetTextAsync(text) ?? Task.CompletedTask;
 
         Waveform.SeekRequested = _vm.Scrub;
         Waveform.SeekEnded = _vm.EndScrub;
+        Waveform.LoopMarkDragged = _vm.DragLoopMark;
+        Waveform.LoopMarkDropped = _vm.DropLoopMark;
+        Waveform.LoopMarkCleared = _vm.ClearLoopMark;
         ZoomInButton.Click += (_, _) => Waveform.ZoomIn();
         ZoomOutButton.Click += (_, _) => Waveform.ZoomOut();
         ZoomFitButton.Click += (_, _) => Waveform.ZoomToFit();

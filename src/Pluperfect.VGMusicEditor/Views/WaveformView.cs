@@ -11,7 +11,8 @@ namespace Pluperfect.VGMusicEditor.Views;
 
 /// <summary>
 /// A track's waveform under a time line, with its trim, loop, and play position. The wheel zooms around the pointer,
-/// Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position.
+/// Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position, or the
+/// loop mark it was pressed on. Double-clicking a loop mark clears it.
 /// </summary>
 public sealed class WaveformView : Control
 {
@@ -51,12 +52,17 @@ public sealed class WaveformView : Control
     private static readonly ImmutableSolidColorBrush RulerBrush = new(Color.Parse("#25282F"));
     private static readonly ImmutableSolidColorBrush RulerTextBrush = new(Color.Parse("#B0FFFFFF"));
     private static readonly ImmutablePen TickPen = new(Color.Parse("#80FFFFFF").ToUInt32());
+    private static readonly Cursor GrabCursor = new(StandardCursorType.SizeWestEast);
+
+    /// <summary>How near a loop mark, in pixels, a press grabs it.</summary>
+    private const double GrabDistance = 5;
 
     private double _start;
     private double _framesPerPixel;
     private bool _fitted = true;
     private Point? _panFrom;
     private bool _seeking;
+    private LoopMark? _draggedMark;
     private (PcmAudio Audio, double Start, double Scale, int Columns)? _peaksKey;
     private (float Min, float Max)[] _peaks = [];
 
@@ -102,6 +108,15 @@ public sealed class WaveformView : Control
     /// <summary>Called when the left button is let go.</summary>
     public Action? SeekEnded { get; set; }
 
+    /// <summary>Called with the frame under the pointer while a loop mark is dragged.</summary>
+    public Action<LoopMark, long>? LoopMarkDragged { get; set; }
+
+    /// <summary>Called when a dragged loop mark is let go.</summary>
+    public Action? LoopMarkDropped { get; set; }
+
+    /// <summary>Called when a loop mark is double-clicked.</summary>
+    public Action<LoopMark>? LoopMarkCleared { get; set; }
+
     public void ZoomIn() => ZoomAround(Bounds.Width / 2, ZoomStep * ZoomStep);
 
     public void ZoomOut() => ZoomAround(Bounds.Width / 2, 1 / (ZoomStep * ZoomStep));
@@ -145,7 +160,19 @@ public sealed class WaveformView : Control
         if (Audio is null) return;
 
         var point = e.GetCurrentPoint(this);
-        if (point.Properties.IsLeftButtonPressed)
+        if (point.Properties.IsLeftButtonPressed && LoopMarkAt(point.Position.X) is { } mark)
+        {
+            if (e.ClickCount == 2)
+            {
+                LoopMarkCleared?.Invoke(mark);
+            }
+            else
+            {
+                _draggedMark = mark;
+                e.Pointer.Capture(this);
+            }
+        }
+        else if (point.Properties.IsLeftButtonPressed)
         {
             _seeking = true;
             e.Pointer.Capture(this);
@@ -165,7 +192,11 @@ public sealed class WaveformView : Control
         base.OnPointerMoved(e);
         var at = e.GetPosition(this);
 
-        if (_seeking)
+        if (_draggedMark is { } mark)
+        {
+            LoopMarkDragged?.Invoke(mark, FrameAt(at.X));
+        }
+        else if (_seeking)
         {
             SeekRequested?.Invoke(FrameAt(at.X));
         }
@@ -174,12 +205,16 @@ public sealed class WaveformView : Control
             ScrollBy(from.X - at.X);
             _panFrom = at;
         }
+        else
+        {
+            Cursor = LoopMarkAt(at.X) is not null ? GrabCursor : null;
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (!_seeking && _panFrom is null) return;
+        if (!_seeking && _panFrom is null && _draggedMark is null) return;
         e.Pointer.Capture(null);
         EndDrag();
     }
@@ -193,9 +228,24 @@ public sealed class WaveformView : Control
     private void EndDrag()
     {
         _panFrom = null;
+        if (_draggedMark is not null)
+        {
+            _draggedMark = null;
+            LoopMarkDropped?.Invoke();
+        }
+
         if (!_seeking) return;
         _seeking = false;
         SeekEnded?.Invoke();
+    }
+
+    /// <summary>The loop mark within <see cref="GrabDistance"/> of <paramref name="x"/>, the nearer if both are.</summary>
+    private LoopMark? LoopMarkAt(double x)
+    {
+        double Distance(long? frame) => frame is { } f ? Math.Abs(XOf(f) - x) : double.MaxValue;
+        double start = Distance(Marks?.LoopStart), end = Distance(Marks?.LoopEnd);
+        if (Math.Min(start, end) > GrabDistance) return null;
+        return start <= end ? LoopMark.Start : LoopMark.End;
     }
 
     public override void Render(DrawingContext context)

@@ -32,13 +32,15 @@ installer again and choose **Uninstall**.
    loop tags opens with its loop marked.
 2. Click or drag on the waveform to move the play position, or type a time such as `1:05.250` or `65.25` and press
    **Go To**. Scroll to zoom; scroll with Shift held, or drag with the right button, to move along. The time line
-   above the waveform labels the part in view.
+   above the waveform labels the part in view. Click the time above it to copy the time.
 3. **Set Trim Start** and **Set Trim End** cut the track at the play position. **Set Loop Start** and **Set Loop
-   End** mark the part that repeats.
-4. **Play** plays to the loop end with **Loop** ticked, or to the trim end with it unticked or without a loop, and
-   stops there; from there it starts over. With **Repeat** ticked it goes round instead, continuing from the loop
-   start or the trim start, the way the game will. **Rewind** puts the play position at the trim start. **Hear the
-   Seam** starts three seconds short of where playing stops; tick **Repeat** to hear it go round.
+   End** mark the part that repeats. Drag a green loop line to shift it, or double-click it to clear it. **Clear
+   Loop Start**, **Clear Loop End**, and **Clear Loop** clear one loop mark or both.
+4. **Play** plays the whole file. With **Preview** ticked it plays the track as trimmed, starting and stopping at
+   the trim marks. With **Loop** ticked it stops at the loop end; from where it stops, it starts over. With
+   **Repeat** ticked it goes round instead, continuing from the loop start, or from where playing starts without a
+   loop, the way the game will. **Rewind** puts the play position at 0:00, or at the trim start with **Preview**
+   ticked. **Hear the Seam** starts three seconds short of where playing stops; tick **Repeat** to hear it go round.
 5. **Export OGG** writes the trimmed track. An OGG left untrimmed keeps its audio as it is and takes only the new
    loop tags; a trimmed one is encoded again.
 

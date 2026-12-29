@@ -15,6 +15,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _loads;
     private bool _scrubbing;
     private bool _resumeAfterScrub;
+    private bool _loopMarkMoved;
 
     public ObservableCollection<TrackItem> Tracks { get; } = [];
 
@@ -27,19 +28,22 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>Asks a yes or no question; set by the window.</summary>
     public Func<string, Task<bool>>? Confirm { get; set; }
 
+    /// <summary>Puts text on the clipboard; set by the window.</summary>
+    public Func<string, Task>? CopyText { get; set; }
+
     [ObservableProperty]
     private TrackItem? _selectedTrack;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAudio), nameof(PositionText), nameof(TrimText), nameof(LoopText))]
     [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StopCommand), nameof(RewindCommand), nameof(HearSeamCommand), nameof(GoToCommand),
-                                nameof(SetTrimStartCommand), nameof(SetTrimEndCommand), nameof(ResetTrimCommand), nameof(SetLoopStartCommand),
-                                nameof(SetLoopEndCommand), nameof(ExportCommand))]
+                                nameof(CopyTimeCommand), nameof(SetTrimStartCommand), nameof(SetTrimEndCommand), nameof(ResetTrimCommand),
+                                nameof(SetLoopStartCommand), nameof(SetLoopEndCommand), nameof(ExportCommand))]
     private PcmAudio? _audio;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TrimText), nameof(LoopText), nameof(HasLoop))]
-    [NotifyCanExecuteChangedFor(nameof(ClearLoopCommand))]
+    [NotifyPropertyChangedFor(nameof(TrimText), nameof(LoopText), nameof(HasLoop), nameof(HasLoopStart), nameof(HasLoopEnd), nameof(HasLoopMark))]
+    [NotifyCanExecuteChangedFor(nameof(ClearLoopStartCommand), nameof(ClearLoopEndCommand), nameof(ClearLoopCommand))]
     private TrackMarks? _marks;
 
     [ObservableProperty]
@@ -57,6 +61,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     private bool _loop = true;
 
+    /// <summary>Whether playing starts and stops at the trim marks; without it the whole file plays.</summary>
+    [ObservableProperty]
+    private bool _preview;
+
     /// <summary>The time typed into the Go To box.</summary>
     [ObservableProperty]
     private string _goToText = "";
@@ -67,6 +75,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public bool HasAudio => Audio is not null;
 
     public bool HasLoop => Marks is { HasLoop: true };
+
+    public bool HasLoopStart => Marks is { LoopStart: not null };
+
+    public bool HasLoopEnd => Marks is { LoopEnd: not null };
+
+    public bool HasLoopMark => HasLoopStart || HasLoopEnd;
 
     public string PositionText => Audio is { } audio
         ? $"{TimeText.WithFrame(audio.TimeOf(Playhead), Playhead)} of {TimeText.Of(audio.Duration)}"
@@ -95,8 +109,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnLoopChanged(bool value) => LoadPlayer(resume: IsPlaying);
 
-    /// <summary>The marks as playing hears them: a loop only when it is finished and Loop is ticked.</summary>
-    private TrackMarks? Heard => Marks is { } marks && !(marks.HasLoop && Loop) ? marks with { LoopStart = null, LoopEnd = null } : Marks;
+    partial void OnPreviewChanged(bool value) => LoadPlayer(resume: IsPlaying);
+
+    /// <summary>The marks as playing hears them: the trim only with Preview, and a loop only when it is finished and Loop is ticked.</summary>
+    private TrackMarks? Heard => Audio is { } audio && Marks is { } marks
+        ? new TrackMarks(Preview ? marks.TrimStart : 0, Preview ? marks.TrimEnd : audio.Frames,
+                         marks.HasLoop && Loop ? marks.LoopStart : null, marks.HasLoop && Loop ? marks.LoopEnd : null)
+        : null;
 
     [RelayCommand]
     private async Task OpenFileAsync()
@@ -138,7 +157,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasAudio))]
     private void Rewind()
     {
-        if (Marks is { } marks) MoveTo(marks.TrimStart);
+        if (Heard is { } marks) MoveTo(marks.TrimStart);
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -171,6 +190,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
+    private async Task CopyTimeAsync()
+    {
+        if (Audio is not { } audio || CopyText is null) return;
+        string time = TimeText.Of(audio.TimeOf(Playhead));
+        await CopyText(time);
+        Status = $"Copied {time}.";
+    }
+
+    [RelayCommand(CanExecute = nameof(HasAudio))]
     private void SetTrimStart() => ChangeMarks(m => m with { TrimStart = Playhead });
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -185,7 +213,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasAudio))]
     private void SetLoopEnd() => ChangeMarks(m => m with { LoopEnd = Playhead });
 
-    [RelayCommand(CanExecute = nameof(HasLoop))]
+    [RelayCommand(CanExecute = nameof(HasLoopStart))]
+    private void ClearLoopStart() => ClearLoopMark(LoopMark.Start);
+
+    [RelayCommand(CanExecute = nameof(HasLoopEnd))]
+    private void ClearLoopEnd() => ClearLoopMark(LoopMark.End);
+
+    [RelayCommand(CanExecute = nameof(HasLoopMark))]
     private void ClearLoop() => ChangeMarks(m => m with { LoopStart = null, LoopEnd = null });
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -238,6 +272,31 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _scrubbing = false;
         if (_resumeAfterScrub) Resume();
     }
+
+    /// <summary>Moves a loop mark while it is dragged, kept inside the trim and on its side of the other mark; saved when dropped.</summary>
+    public void DragLoopMark(LoopMark mark, long frame)
+    {
+        if (Marks is not { } marks) return;
+        var (low, high) = mark == LoopMark.Start
+            ? (marks.TrimStart, (marks.LoopEnd ?? marks.TrimEnd) - 1)
+            : ((marks.LoopStart ?? marks.TrimStart) + 1, marks.TrimEnd);
+        if (low > high) return;
+
+        frame = Math.Clamp(frame, low, high);
+        Marks = mark == LoopMark.Start ? marks with { LoopStart = frame } : marks with { LoopEnd = frame };
+        _loopMarkMoved = true;
+    }
+
+    public void DropLoopMark()
+    {
+        if (!_loopMarkMoved) return;
+        _loopMarkMoved = false;
+        SaveMarks();
+        LoadPlayer(resume: IsPlaying);
+    }
+
+    public void ClearLoopMark(LoopMark mark) =>
+        ChangeMarks(m => mark == LoopMark.Start ? m with { LoopStart = null } : m with { LoopEnd = null });
 
     /// <summary>Follows the player; called by the window many times a second.</summary>
     public void Tick()
@@ -296,7 +355,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void ChangeMarks(Func<TrackMarks, TrackMarks> change)
     {
-        if (SelectedTrack is not { } track || Audio is not { } audio || Marks is not { } marks) return;
+        if (Audio is not { } audio || Marks is not { } marks) return;
 
         var changed = change(marks);
         if (changed.EditProblem(audio.Frames) is { } problem)
@@ -306,16 +365,21 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         Marks = changed;
+        SaveMarks();
+        LoadPlayer(resume: IsPlaying);
+    }
+
+    private void SaveMarks()
+    {
+        if (SelectedTrack is not { } track || Marks is not { } marks) return;
         try
         {
-            MarksFile.Write(track.FullPath, changed);
+            MarksFile.Write(track.FullPath, marks);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Status = $"The marks could not be saved: {e.Message}";
         }
-
-        LoadPlayer(resume: IsPlaying);
     }
 
     private void LoadPlayer(bool resume)

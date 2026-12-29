@@ -5,7 +5,7 @@
         x:Class="Pluperfect.VGMusicEditor.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="VG Music Editor"
-        Width="1280" Height="720" MinWidth="900" MinHeight="570">
+        Width="1280" Height="720" MinWidth="900" MinHeight="590">
 
   <Window.Styles>
     <Style Selector="Button">
@@ -46,19 +46,22 @@
           </TextBox>
           <Button Content="Go To" Command="{Binding GoToCommand}" Margin="0" />
         </StackPanel>
-        <TextBlock Text="{Binding PositionText}" FontSize="16" VerticalAlignment="Center" />
+        <Button Content="{Binding PositionText}" Command="{Binding CopyTimeCommand}" ToolTip.Tip="Copy the time"
+                FontSize="16" Padding="0" Margin="0" Background="Transparent" BorderThickness="0"
+                VerticalAlignment="Center" Cursor="Hand" />
       </DockPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,8,0,0">
-        <TextBlock Text="Click or drag on the waveform to move the play position. Scroll to zoom; scroll with Shift held, or drag with the right button, to move along."
+        <TextBlock Text="Click or drag on the waveform to move the play position. Drag a green line to move it, or double-click it to clear it. Scroll to zoom; scroll with Shift held, or drag with the right button, to move along."
                    Opacity="0.7" TextWrapping="Wrap" />
-        <TextBlock Text="Red: trim. Green: loop. White: play position." Opacity="0.7" Margin="0,0,0,6" />
+        <TextBlock Text="Red: trim. Green: loop. White: play position. Click the time to copy it." Opacity="0.7" Margin="0,0,0,6" />
 
         <WrapPanel>
           <Button Content="Rewind" Command="{Binding RewindCommand}" />
           <Button Content="Play" Command="{Binding PlayCommand}" />
           <Button Content="Stop" Command="{Binding StopCommand}" />
           <Button Content="Hear the Seam" Command="{Binding HearSeamCommand}" />
+          <CheckBox Content="Preview" IsChecked="{Binding Preview}" VerticalAlignment="Center" Margin="0,0,12,6" />
           <CheckBox Content="Loop" IsChecked="{Binding Loop}" VerticalAlignment="Center" Margin="0,0,12,6" />
           <CheckBox Content="Repeat" IsChecked="{Binding Repeat}" VerticalAlignment="Center" Margin="0,0,12,6" />
           <Button x:Name="ZoomInButton" Content="Zoom In" IsEnabled="{Binding HasAudio}" />
@@ -76,6 +79,8 @@
         <WrapPanel>
           <Button Content="Set Loop Start" Command="{Binding SetLoopStartCommand}" />
           <Button Content="Set Loop End" Command="{Binding SetLoopEndCommand}" />
+          <Button Content="Clear Loop Start" Command="{Binding ClearLoopStartCommand}" />
+          <Button Content="Clear Loop End" Command="{Binding ClearLoopEndCommand}" />
           <Button Content="Clear Loop" Command="{Binding ClearLoopCommand}" />
           <TextBlock Text="{Binding LoopText}" VerticalAlignment="Center" Margin="4,0,0,6" />
         </WrapPanel>
