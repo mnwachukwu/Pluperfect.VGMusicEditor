@@ -8,6 +8,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
 {
     private IntPtr _device;
     private IntPtr _context;
+    private DefaultAudioOutput? _output;
     private uint _source;
     private uint _buffer;
     private TrackMarks? _marks;
@@ -67,8 +68,12 @@ internal sealed partial class OpenAlPlayer : IDisposable
         if (_source != 0) alSourceStop(_source);
     }
 
+    /// <summary>Moves playing onto the system's default output if it changed; called on the UI thread.</summary>
+    public void FollowDefaultOutput() => _output?.Follow();
+
     public void Dispose()
     {
+        _output = null;
         if (_context == IntPtr.Zero) return;
         alSourceStop(_source);
         alSourcei(_source, AL_BUFFER, 0);
@@ -96,6 +101,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
 
         alGenSources(1, out _source);
         ThrowOnError();
+        _output = DefaultAudioOutput.Watch(_device);
     }
 
     // Asked of the library, since the extension's header is not part of the package.

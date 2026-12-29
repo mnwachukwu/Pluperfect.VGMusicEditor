@@ -358,9 +358,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void RemoveCut(int index) => ChangeMarks(m => m with { Cuts = [.. m.Cuts.Where((_, i) => i != index)] });
 
-    /// <summary>Follows the player; called by the window many times a second.</summary>
+    /// <summary>Follows the player and the system's default output; called by the window many times a second.</summary>
     public void Tick()
     {
+        _player.FollowDefaultOutput();
         if (!IsPlaying) return;
         if (_player.Position is { } position)
         {
