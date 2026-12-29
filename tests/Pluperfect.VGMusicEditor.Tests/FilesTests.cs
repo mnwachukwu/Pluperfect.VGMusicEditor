@@ -24,7 +24,7 @@ public class FilesTests
     {
         using var folder = TestAudio.Folder();
         string track = folder.File("theme.wav");
-        var marks = new TrackMarks(10, 900, 100, 800);
+        var marks = new TrackMarks(10, 900, 100, 800) { Cuts = [new Cut(20, 50), new Cut(850, 870)] };
 
         MarksFile.Write(track, marks);
 
@@ -81,14 +81,23 @@ public class FilesTests
     }
 
     [Test]
-    public void AFolder_ListsItsMp3WavAndOggFiles_ByName_WithoutTheFoldersInIt()
+    public void AFolder_ListsItsMp3WavAndOggFiles_AndThoseInItsFolders_ByPath_LeavingOutEveryOutFolder()
     {
         using var folder = TestAudio.Folder();
-        foreach (string name in new[] { "b.WAV", "a.mp3", "c.ogg", "notes.txt" }) File.WriteAllText(folder.File(name), "");
-        Directory.CreateDirectory(folder.File("inner"));
-        File.WriteAllText(Path.Combine(folder.File("inner"), "d.mp3"), "");
+        string[] files =
+        [
+            "b.WAV", "a.mp3", "c.ogg", "notes.txt", Path.Combine("inner", "d.mp3"), Path.Combine("inner", "deeper", "e.wav"),
+            Path.Combine("out", "a.ogg"), Path.Combine("inner", "out", "d.ogg"),
+        ];
 
-        Assert.That(AudioFile.InFolder(folder.Path).Select(Path.GetFileName), Is.EqualTo(new[] { "a.mp3", "b.WAV", "c.ogg" }));
+        foreach (string name in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(folder.File(name))!);
+            File.WriteAllText(folder.File(name), "");
+        }
+
+        Assert.That(AudioFile.InFolder(folder.Path).Select(i => Path.GetRelativePath(folder.Path, i)),
+                    Is.EqualTo(new[] { "a.mp3", "b.WAV", "c.ogg", Path.Combine("inner", "d.mp3"), Path.Combine("inner", "deeper", "e.wav") }));
     }
 
     [Test]

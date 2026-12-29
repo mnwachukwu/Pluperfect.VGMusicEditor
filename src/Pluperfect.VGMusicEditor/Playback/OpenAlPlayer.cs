@@ -3,7 +3,7 @@ using Pluperfect.VGMusicEditor.Audio;
 
 namespace Pluperfect.VGMusicEditor.Playback;
 
-/// <summary>Plays a track from its trim start to its <see cref="TrackMarks.PlayEnd"/> through OpenAL, once or going round as PokéStory plays it.</summary>
+/// <summary>Plays a track's kept audio, from its trim start to its <see cref="TrackMarks.PlayEnd"/> less its cuts, through OpenAL, once or going round as PokéStory plays it.</summary>
 internal sealed partial class OpenAlPlayer : IDisposable
 {
     private IntPtr _device;
@@ -27,9 +27,9 @@ internal sealed partial class OpenAlPlayer : IDisposable
     }
 
     /// <summary>The frame of the source track playing now, or null when stopped.</summary>
-    public long? Position => IsPlaying && _marks is not null ? _marks.TrimStart + GetSource(AL_SAMPLE_OFFSET) : null;
+    public long? Position => IsPlaying && _marks is not null ? _marks.ToSource(GetSource(AL_SAMPLE_OFFSET)) : null;
 
-    /// <summary>Makes <paramref name="audio"/> from the trim start to the play end the loaded sound, stopped.</summary>
+    /// <summary>Makes the kept audio of <paramref name="audio"/> the loaded sound, stopped.</summary>
     public void Load(PcmAudio audio, TrackMarks marks)
     {
         Open();
@@ -55,7 +55,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
     public void Play(long frame)
     {
         if (_buffer == 0 || _marks is null) return;
-        long offset = Math.Clamp(frame - _marks.TrimStart, 0, Math.Max(0, _marks.PlayEnd - _marks.TrimStart - 1));
+        long offset = Math.Clamp(_marks.ToKept(frame), 0, Math.Max(0, _marks.KeptLength - 1));
         alSourceStop(_source);
         alSourcei(_source, AL_SAMPLE_OFFSET, (int)offset);
         alSourcePlay(_source);
@@ -83,10 +83,14 @@ internal sealed partial class OpenAlPlayer : IDisposable
 
     private static short[] ToPcm16(PcmAudio audio, TrackMarks marks)
     {
-        var pcm = new short[checked((int)((marks.PlayEnd - marks.TrimStart) * audio.Channels))];
-        long from = marks.TrimStart * audio.Channels;
-        for (int i = 0; i < pcm.Length; i++)
-            pcm[i] = (short)Math.Clamp((int)MathF.Round(audio.Samples[from + i] * short.MaxValue), short.MinValue, short.MaxValue);
+        var pcm = new short[checked((int)(marks.KeptLength * audio.Channels))];
+        int i = 0;
+        foreach (var (start, end) in marks.Kept())
+        {
+            for (long at = start * audio.Channels; at < end * audio.Channels; at++)
+                pcm[i++] = (short)Math.Clamp((int)MathF.Round(audio.Samples[at] * short.MaxValue), short.MinValue, short.MaxValue);
+        }
+
         return pcm;
     }
 

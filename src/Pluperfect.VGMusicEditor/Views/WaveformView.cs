@@ -10,9 +10,10 @@ using Pluperfect.VGMusicEditor.ViewModels;
 namespace Pluperfect.VGMusicEditor.Views;
 
 /// <summary>
-/// A track's waveform under a time line, with its trim, loop, and play position. The wheel zooms around the pointer,
-/// Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position, or the
-/// loop mark it was pressed on. Double-clicking a loop mark clears it.
+/// A track's waveform under a time line, with its trim, cuts, loop, and play position. The wheel zooms around the
+/// pointer, Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position, or
+/// the loop mark or cut edge it was pressed on. Double-clicking a loop mark clears it, and a cut edge removes its cut.
+/// The view keeps the play position centered until it is scrolled by hand.
 /// </summary>
 public sealed class WaveformView : Control
 {
@@ -38,12 +39,14 @@ public sealed class WaveformView : Control
     public static readonly StyledProperty<long> PlayheadProperty =
         AvaloniaProperty.Register<WaveformView, long>(nameof(Playhead));
 
-    public static readonly StyledProperty<bool> FollowPlayheadProperty =
-        AvaloniaProperty.Register<WaveformView, bool>(nameof(FollowPlayhead));
+    public static readonly StyledProperty<long?> PendingCutProperty =
+        AvaloniaProperty.Register<WaveformView, long?>(nameof(PendingCut));
 
     private static readonly ImmutableSolidColorBrush BackgroundBrush = new(Color.Parse("#1B1D22"));
     private static readonly ImmutableSolidColorBrush TrimmedOut = new(Color.Parse("#B0000000"));
     private static readonly ImmutableSolidColorBrush LoopTint = new(Color.Parse("#2869F0AE"));
+    private static readonly ImmutableSolidColorBrush AfterLoop = new(Color.Parse("#70808080"));
+    private static readonly ImmutablePen CutPen = new(Color.Parse("#FF5252").ToUInt32(), 2, new ImmutableDashStyle([4, 3], 0));
     private static readonly ImmutablePen WavePen = new(Color.Parse("#4FC3F7").ToUInt32());
     private static readonly ImmutablePen CenterPen = new(Color.Parse("#33FFFFFF").ToUInt32());
     private static readonly ImmutablePen TrimPen = new(Color.Parse("#FF5252").ToUInt32(), 2);
@@ -60,15 +63,16 @@ public sealed class WaveformView : Control
     private double _start;
     private double _framesPerPixel;
     private bool _fitted = true;
+    private bool _following = true;
     private Point? _panFrom;
     private bool _seeking;
-    private LoopMark? _draggedMark;
+    private Grab? _grabbed;
     private (PcmAudio Audio, double Start, double Scale, int Columns)? _peaksKey;
     private (float Min, float Max)[] _peaks = [];
 
     static WaveformView()
     {
-        AffectsRender<WaveformView>(AudioProperty, MarksProperty, PlayheadProperty);
+        AffectsRender<WaveformView>(AudioProperty, MarksProperty, PlayheadProperty, PendingCutProperty);
     }
 
     public WaveformView()
@@ -95,11 +99,40 @@ public sealed class WaveformView : Control
         set => SetValue(PlayheadProperty, value);
     }
 
-    /// <summary>Whether the view scrolls to keep the play position on screen.</summary>
-    public bool FollowPlayhead
+    /// <summary>A cut start waiting for its end, drawn as a lone cut edge.</summary>
+    public long? PendingCut
     {
-        get => GetValue(FollowPlayheadProperty);
-        set => SetValue(FollowPlayheadProperty, value);
+        get => GetValue(PendingCutProperty);
+        set => SetValue(PendingCutProperty, value);
+    }
+
+    /// <summary>The first frame in view.</summary>
+    public double ViewStart => _start;
+
+    /// <summary>How many frames are in view.</summary>
+    public double ViewFrames => Bounds.Width * _framesPerPixel;
+
+    /// <summary>Called when the part of the track in view moves or zooms.</summary>
+    public Action? ViewChanged { get; set; }
+
+    /// <summary>Called with whether the view follows the play position, each time that changes.</summary>
+    public Action<bool>? FollowChanged { get; set; }
+
+    /// <summary>Puts <paramref name="frame"/> at the left edge, as far as the track allows, and stops following the play position.</summary>
+    public void ScrollTo(double frame)
+    {
+        Follow(false);
+        _start = frame;
+        ClampView();
+        InvalidateVisual();
+    }
+
+    /// <summary>Centers the play position and follows it again.</summary>
+    public void Recenter()
+    {
+        Follow(true);
+        CenterOnPlayhead();
+        InvalidateVisual();
     }
 
     /// <summary>Called with the frame under the pointer while the left button is held.</summary>
@@ -111,11 +144,17 @@ public sealed class WaveformView : Control
     /// <summary>Called with the frame under the pointer while a loop mark is dragged.</summary>
     public Action<LoopMark, long>? LoopMarkDragged { get; set; }
 
-    /// <summary>Called when a dragged loop mark is let go.</summary>
-    public Action? LoopMarkDropped { get; set; }
+    /// <summary>Called with a cut's index, whether its end edge is the one held, and the frame under the pointer while it is dragged.</summary>
+    public Action<int, bool, long>? CutEdgeDragged { get; set; }
+
+    /// <summary>Called when a dragged loop mark or cut edge is let go.</summary>
+    public Action? MarkDropped { get; set; }
 
     /// <summary>Called when a loop mark is double-clicked.</summary>
     public Action<LoopMark>? LoopMarkCleared { get; set; }
+
+    /// <summary>Called with a cut's index when one of its edges is double-clicked.</summary>
+    public Action<int>? CutRemoved { get; set; }
 
     public void ZoomIn() => ZoomAround(Bounds.Width / 2, ZoomStep * ZoomStep);
 
@@ -126,21 +165,30 @@ public sealed class WaveformView : Control
     {
         _fitted = true;
         Fit();
+        ViewChanged?.Invoke();
         InvalidateVisual();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == AudioProperty) ZoomToFit();
-        else if (change.Property == PlayheadProperty) KeepPlayheadInView();
+        if (change.Property == AudioProperty)
+        {
+            Follow(true);
+            ZoomToFit();
+        }
+        else if (change.Property == PlayheadProperty)
+        {
+            CenterOnPlayhead();
+        }
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
         if (_fitted) Fit();
-        else ClampView();
+        ClampView();
+        CenterOnPlayhead();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -160,15 +208,16 @@ public sealed class WaveformView : Control
         if (Audio is null) return;
 
         var point = e.GetCurrentPoint(this);
-        if (point.Properties.IsLeftButtonPressed && LoopMarkAt(point.Position.X) is { } mark)
+        if (point.Properties.IsLeftButtonPressed && GrabAt(point.Position.X) is { } grab)
         {
             if (e.ClickCount == 2)
             {
-                LoopMarkCleared?.Invoke(mark);
+                if (grab.Loop is { } mark) LoopMarkCleared?.Invoke(mark);
+                else CutRemoved?.Invoke(grab.Cut);
             }
             else
             {
-                _draggedMark = mark;
+                _grabbed = grab;
                 e.Pointer.Capture(this);
             }
         }
@@ -192,9 +241,10 @@ public sealed class WaveformView : Control
         base.OnPointerMoved(e);
         var at = e.GetPosition(this);
 
-        if (_draggedMark is { } mark)
+        if (_grabbed is { } grab)
         {
-            LoopMarkDragged?.Invoke(mark, FrameAt(at.X));
+            if (grab.Loop is { } mark) LoopMarkDragged?.Invoke(mark, FrameAt(at.X));
+            else CutEdgeDragged?.Invoke(grab.Cut, grab.End, FrameAt(at.X));
         }
         else if (_seeking)
         {
@@ -207,14 +257,14 @@ public sealed class WaveformView : Control
         }
         else
         {
-            Cursor = LoopMarkAt(at.X) is not null ? GrabCursor : null;
+            Cursor = GrabAt(at.X) is not null ? GrabCursor : null;
         }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (!_seeking && _panFrom is null && _draggedMark is null) return;
+        if (!_seeking && _panFrom is null && _grabbed is null) return;
         e.Pointer.Capture(null);
         EndDrag();
     }
@@ -228,24 +278,39 @@ public sealed class WaveformView : Control
     private void EndDrag()
     {
         _panFrom = null;
-        if (_draggedMark is not null)
+        if (_grabbed is not null)
         {
-            _draggedMark = null;
-            LoopMarkDropped?.Invoke();
+            _grabbed = null;
+            MarkDropped?.Invoke();
+            CenterOnPlayhead();
         }
 
         if (!_seeking) return;
         _seeking = false;
         SeekEnded?.Invoke();
+        Recenter();
     }
 
-    /// <summary>The loop mark within <see cref="GrabDistance"/> of <paramref name="x"/>, the nearer if both are.</summary>
-    private LoopMark? LoopMarkAt(double x)
+    /// <summary>A line a press can grab: a loop mark, or the start or end edge of the cut at <see cref="Cut"/>.</summary>
+    private readonly record struct Grab(LoopMark? Loop, int Cut, bool End);
+
+    /// <summary>The loop mark or cut edge nearest <paramref name="x"/>, if one is within <see cref="GrabDistance"/>.</summary>
+    private Grab? GrabAt(double x)
     {
-        double Distance(long? frame) => frame is { } f ? Math.Abs(XOf(f) - x) : double.MaxValue;
-        double start = Distance(Marks?.LoopStart), end = Distance(Marks?.LoopEnd);
-        if (Math.Min(start, end) > GrabDistance) return null;
-        return start <= end ? LoopMark.Start : LoopMark.End;
+        if (Marks is not { } marks) return null;
+
+        var lines = new List<(long Frame, Grab Grab)>();
+        if (marks.LoopStart is { } loopStart) lines.Add((loopStart, new Grab(LoopMark.Start, -1, false)));
+        if (marks.LoopEnd is { } loopEnd) lines.Add((loopEnd, new Grab(LoopMark.End, -1, true)));
+        for (int i = 0; i < marks.Cuts.Count; i++)
+        {
+            lines.Add((marks.Cuts[i].Start, new Grab(null, i, false)));
+            lines.Add((marks.Cuts[i].End, new Grab(null, i, true)));
+        }
+
+        if (lines.Count == 0) return null;
+        var nearest = lines.MinBy(i => Math.Abs(XOf(i.Frame) - x));
+        return Math.Abs(XOf(nearest.Frame) - x) <= GrabDistance ? nearest.Grab : null;
     }
 
     public override void Render(DrawingContext context)
@@ -271,14 +336,26 @@ public sealed class WaveformView : Control
 
         if (Marks is { } marks)
         {
+            if (marks is { HasLoop: true, LoopEnd: { } lastPlayed })
+                context.FillRectangle(AfterLoop, Span(lastPlayed, marks.TrimEnd, size.Height));
+
             context.FillRectangle(TrimmedOut, Span(0, marks.TrimStart, size.Height));
             context.FillRectangle(TrimmedOut, Span(marks.TrimEnd, audio.Frames, size.Height));
+            foreach (var cut in marks.Cuts) context.FillRectangle(TrimmedOut, Span(cut.Start, cut.End, size.Height));
+
             DrawMark(context, TrimPen, marks.TrimStart, size.Height);
             DrawMark(context, TrimPen, marks.TrimEnd, size.Height);
+            foreach (var cut in marks.Cuts)
+            {
+                DrawMark(context, CutPen, cut.Start, size.Height);
+                DrawMark(context, CutPen, cut.End, size.Height);
+            }
+
             if (marks.LoopStart is { } start) DrawMark(context, LoopPen, start, size.Height);
             if (marks.LoopEnd is { } end) DrawMark(context, LoopPen, end, size.Height);
         }
 
+        if (PendingCut is { } pending) DrawMark(context, CutPen, pending, size.Height);
         DrawMark(context, PlayheadPen, Playhead, size.Height);
     }
 
@@ -384,11 +461,14 @@ public sealed class WaveformView : Control
         _start = anchor - x * _framesPerPixel;
         _fitted = _framesPerPixel >= MaxFramesPerPixel;
         ClampView();
+        CenterOnPlayhead();
         InvalidateVisual();
     }
 
     private void ScrollBy(double pixels)
     {
+        if (pixels == 0) return;
+        Follow(false);
         _start += pixels * _framesPerPixel;
         ClampView();
         InvalidateVisual();
@@ -399,15 +479,22 @@ public sealed class WaveformView : Control
         if (Audio is not { } audio) return;
         _framesPerPixel = Math.Clamp(_framesPerPixel, MinFramesPerPixel, MaxFramesPerPixel);
         _start = Math.Clamp(_start, 0, Math.Max(0, audio.Frames - Bounds.Width * _framesPerPixel));
+        ViewChanged?.Invoke();
     }
 
-    private void KeepPlayheadInView()
+    // Held still while the left button drags, so the waveform does not slide under the pointer. The start snaps to
+    // whole columns so the peaks do not shimmer as the view slides.
+    private void CenterOnPlayhead()
     {
-        if (!FollowPlayhead || Audio is null) return;
-        double visible = Bounds.Width * _framesPerPixel;
-        if (Playhead >= _start && Playhead < _start + visible) return;
-
-        _start = Playhead - visible * 0.05;
+        if (!_following || _seeking || _grabbed is not null || Audio is null || _framesPerPixel <= 0) return;
+        _start = Math.Round((Playhead - Bounds.Width * _framesPerPixel / 2) / _framesPerPixel) * _framesPerPixel;
         ClampView();
+    }
+
+    private void Follow(bool following)
+    {
+        if (_following == following) return;
+        _following = following;
+        FollowChanged?.Invoke(following);
     }
 }

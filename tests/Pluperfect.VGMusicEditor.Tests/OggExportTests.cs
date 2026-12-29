@@ -18,7 +18,7 @@ public class OggExportTests
     }
 
     [Test]
-    public void TheTrimmedPart_IsExported_WithTheLoopTagsCountedFromTheTrim()
+    public void TheTrimmedPart_IsExported_ThroughTheLoopEnd_WithTheLoopTagsCountedFromTheTrim()
     {
         var audio = TestAudio.Tone(seconds: 3);
         var marks = new TrackMarks(TrimStart: 22050, TrimEnd: 110250, LoopStart: 44100, LoopEnd: 88200);
@@ -27,10 +27,26 @@ public class OggExportTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(ogg.Frames, Is.EqualTo(88200), "exactly the trimmed frames, so the loop lands where it was marked");
+            Assert.That(ogg.Frames, Is.EqualTo(66150), "from the trim start to the loop end, so the loop lands where it was marked");
             Assert.That(ogg.Channels, Is.EqualTo(2));
             Assert.That(ogg.Rate, Is.EqualTo(44100));
             Assert.That(ogg.LoopStart, Is.EqualTo("22050"));
+            Assert.That(ogg.LoopLength, Is.EqualTo("44100"));
+        });
+    }
+
+    [Test]
+    public void ACut_IsLeftOut_AndALoopAfterIt_MovesUpToMatch()
+    {
+        var audio = TestAudio.Tone(seconds: 3);
+        var marks = new TrackMarks(TrimStart: 0, TrimEnd: 132300, LoopStart: 66150, LoopEnd: 110250) { Cuts = [new Cut(22050, 44100)] };
+
+        var ogg = Export(audio, marks);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ogg.Frames, Is.EqualTo(88200), "the loop end less the cut");
+            Assert.That(ogg.LoopStart, Is.EqualTo("44100"));
             Assert.That(ogg.LoopLength, Is.EqualTo("44100"));
         });
     }

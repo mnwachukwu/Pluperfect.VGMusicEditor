@@ -3,7 +3,7 @@ using OggVorbisEncoder;
 
 namespace Pluperfect.VGMusicEditor.Audio;
 
-/// <summary>Writes the trimmed part of a track as an OGG Vorbis file, with the loop tags PokéStory reads.</summary>
+/// <summary>Writes the kept part of a track, through the loop end, as an OGG Vorbis file with the loop tags PokéStory reads.</summary>
 public static class OggExport
 {
     /// <summary>Vorbis quality 5, about 160 kbps for stereo.</summary>
@@ -14,14 +14,14 @@ public static class OggExport
     public static void Write(PcmAudio audio, TrackMarks marks, string path) =>
         SafeFile.Write(path, stream => Write(audio, marks, stream));
 
-    /// <summary>Exports <paramref name="source"/>; an OGG left untrimmed keeps its audio and takes the new loop tags.</summary>
+    /// <summary>Exports <paramref name="source"/>; an OGG with no trim and no cuts keeps its audio, tail included, and takes the new loop tags.</summary>
     public static void Write(string source, PcmAudio audio, TrackMarks marks, string path)
     {
         ArgumentNullException.ThrowIfNull(audio);
         ArgumentNullException.ThrowIfNull(marks);
         if (marks.Problem(audio.Frames) is { } problem) throw new InvalidOperationException(problem);
 
-        if (AudioFile.IsOgg(source) && marks.TrimStart == 0 && marks.TrimEnd == audio.Frames
+        if (AudioFile.IsOgg(source) && marks.TrimStart == 0 && marks.TrimEnd == audio.Frames && marks.Cuts.Count == 0
             && OggRetag.Retagged(File.ReadAllBytes(source), marks.LoopTags()) is { } retagged)
         {
             SafeFile.Write(path, stream => stream.Write(retagged));
@@ -64,17 +64,20 @@ public static class OggExport
             Drain(state, ogg, output);
         }
 
-        for (long frame = marks.TrimStart; frame < marks.TrimEnd; frame += BlockFrames)
+        foreach (var (start, end) in marks.Kept())
         {
-            int count = (int)Math.Min(BlockFrames, marks.TrimEnd - frame);
-            for (int i = 0; i < count; i++)
+            for (long frame = start; frame < end; frame += BlockFrames)
             {
-                long at = (frame + i) * audio.Channels;
-                for (int c = 0; c < audio.Channels; c++) block[c][i] = audio.Samples[at + c];
-            }
+                int count = (int)Math.Min(BlockFrames, end - frame);
+                for (int i = 0; i < count; i++)
+                {
+                    long at = (frame + i) * audio.Channels;
+                    for (int c = 0; c < audio.Channels; c++) block[c][i] = audio.Samples[at + c];
+                }
 
-            state.WriteData(block, count, 0);
-            Drain(state, ogg, output);
+                state.WriteData(block, count, 0);
+                Drain(state, ogg, output);
+            }
         }
 
         state.WriteEndOfStream();

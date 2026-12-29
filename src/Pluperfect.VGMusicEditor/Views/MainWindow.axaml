@@ -5,7 +5,7 @@
         x:Class="Pluperfect.VGMusicEditor.Views.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="VG Music Editor"
-        Width="1280" Height="720" MinWidth="900" MinHeight="590">
+        Width="1280" Height="720" MinWidth="900" MinHeight="690">
 
   <Window.Styles>
     <Style Selector="Button">
@@ -52,14 +52,14 @@
       </DockPanel>
 
       <StackPanel DockPanel.Dock="Bottom" Spacing="4" Margin="0,8,0,0">
-        <TextBlock Text="Click or drag on the waveform to move the play position. Drag a green line to move it, or double-click it to clear it. Scroll to zoom; scroll with Shift held, or drag with the right button, to move along."
+        <TextBlock Text="Click or drag on the waveform to move the play position. Drag a green line or a dashed red line to move it, or double-click it to clear it. Scroll to zoom; scroll with Shift held, drag with the right button, or use the bar under the waveform to move along."
                    Opacity="0.7" TextWrapping="Wrap" />
-        <TextBlock Text="Red: trim. Green: loop. White: play position. Click the time to copy it." Opacity="0.7" Margin="0,0,0,6" />
+        <TextBlock Text="Red: trim. Dashed red: cut. Green: loop. Gray: after the loop end, left out of the export. White: play position. Click the time to copy it."
+                   Opacity="0.7" TextWrapping="Wrap" Margin="0,0,0,6" />
 
         <WrapPanel>
           <Button Content="Rewind" Command="{Binding RewindCommand}" />
-          <Button Content="Play" Command="{Binding PlayCommand}" />
-          <Button Content="Stop" Command="{Binding StopCommand}" />
+          <Button Content="{Binding PlayStopText}" Command="{Binding PlayStopCommand}" MinWidth="56" />
           <Button Content="Hear the Seam" Command="{Binding HearSeamCommand}" />
           <CheckBox Content="Preview" IsChecked="{Binding Preview}" VerticalAlignment="Center" Margin="0,0,12,6" />
           <CheckBox Content="Loop" IsChecked="{Binding Loop}" VerticalAlignment="Center" Margin="0,0,12,6" />
@@ -77,6 +77,13 @@
         </WrapPanel>
 
         <WrapPanel>
+          <Button Content="Set Cut Start" Command="{Binding SetCutStartCommand}" />
+          <Button Content="Set Cut End" Command="{Binding SetCutEndCommand}" />
+          <Button Content="Clear Cuts" Command="{Binding ClearCutsCommand}" />
+          <TextBlock Text="{Binding CutText}" VerticalAlignment="Center" Margin="4,0,0,6" />
+        </WrapPanel>
+
+        <WrapPanel>
           <Button Content="Set Loop Start" Command="{Binding SetLoopStartCommand}" />
           <Button Content="Set Loop End" Command="{Binding SetLoopEndCommand}" />
           <Button Content="Clear Loop Start" Command="{Binding ClearLoopStartCommand}" />
@@ -90,12 +97,19 @@
         </WrapPanel>
       </StackPanel>
 
+      <ScrollBar x:Name="WaveformScroll" DockPanel.Dock="Bottom" Orientation="Horizontal" AllowAutoHide="False"
+                 Margin="0,4,0,0" IsEnabled="{Binding HasAudio}" />
+
       <Border BorderBrush="#40FFFFFF" BorderThickness="1">
-        <views:WaveformView x:Name="Waveform"
-                            Audio="{Binding Audio}"
-                            Marks="{Binding Marks}"
-                            Playhead="{Binding Playhead}"
-                            FollowPlayhead="{Binding IsPlaying}" />
+        <Panel>
+          <views:WaveformView x:Name="Waveform"
+                              Audio="{Binding Audio}"
+                              Marks="{Binding Marks}"
+                              Playhead="{Binding Playhead}"
+                              PendingCut="{Binding CutStart}" />
+          <Button x:Name="RecenterButton" Content="Recenter" ToolTip.Tip="Center the play position and follow it again"
+                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,26,6,0" IsVisible="False" />
+        </Panel>
       </Border>
     </DockPanel>
 

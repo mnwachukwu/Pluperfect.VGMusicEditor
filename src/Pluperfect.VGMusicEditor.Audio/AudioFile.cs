@@ -10,9 +10,15 @@ public static class AudioFile
     public static bool IsSupported(string path) =>
         Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The supported files directly in <paramref name="folder"/>, by name.</summary>
+    /// <summary>The supported files in <paramref name="folder"/> and every folder under it but the <c>out</c> folders, by path.</summary>
     public static IReadOnlyList<string> InFolder(string folder) =>
-        [.. Directory.EnumerateFiles(folder).Where(IsSupported).Order(StringComparer.OrdinalIgnoreCase)];
+        [.. Walk(folder).Where(IsSupported).Order(StringComparer.OrdinalIgnoreCase)];
+
+    private static IEnumerable<string> Walk(string folder) =>
+        Directory.EnumerateFiles(folder).Concat(
+            Directory.EnumerateDirectories(folder)
+                     .Where(i => !Path.GetFileName(i).Equals(OutFolder.Name, StringComparison.OrdinalIgnoreCase))
+                     .SelectMany(Walk));
 
     public static PcmAudio Read(string path) => Path.GetExtension(path).ToUpperInvariant() switch
     {

@@ -15,7 +15,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private int _loads;
     private bool _scrubbing;
     private bool _resumeAfterScrub;
-    private bool _loopMarkMoved;
+    private bool _markMoved;
 
     public ObservableCollection<TrackItem> Tracks { get; } = [];
 
@@ -36,22 +36,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAudio), nameof(PositionText), nameof(TrimText), nameof(LoopText))]
-    [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StopCommand), nameof(RewindCommand), nameof(HearSeamCommand), nameof(GoToCommand),
+    [NotifyCanExecuteChangedFor(nameof(PlayStopCommand), nameof(RewindCommand), nameof(HearSeamCommand), nameof(GoToCommand),
                                 nameof(CopyTimeCommand), nameof(SetTrimStartCommand), nameof(SetTrimEndCommand), nameof(ResetTrimCommand),
+                                nameof(SetCutStartCommand), nameof(SetCutEndCommand),
                                 nameof(SetLoopStartCommand), nameof(SetLoopEndCommand), nameof(ExportCommand))]
     private PcmAudio? _audio;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TrimText), nameof(LoopText), nameof(HasLoop), nameof(HasLoopStart), nameof(HasLoopEnd), nameof(HasLoopMark))]
-    [NotifyCanExecuteChangedFor(nameof(ClearLoopStartCommand), nameof(ClearLoopEndCommand), nameof(ClearLoopCommand))]
+    [NotifyPropertyChangedFor(nameof(TrimText), nameof(CutText), nameof(LoopText), nameof(HasCuts), nameof(HasLoop), nameof(HasLoopStart),
+                              nameof(HasLoopEnd), nameof(HasLoopMark))]
+    [NotifyCanExecuteChangedFor(nameof(ClearCutsCommand), nameof(ClearLoopStartCommand), nameof(ClearLoopEndCommand), nameof(ClearLoopCommand))]
     private TrackMarks? _marks;
+
+    /// <summary>A cut start waiting for Set Cut End.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CutText), nameof(HasCuts))]
+    [NotifyCanExecuteChangedFor(nameof(ClearCutsCommand))]
+    private long? _cutStart;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PositionText))]
     private long _playhead;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayStopText))]
     private bool _isPlaying;
+
+    public string PlayStopText => IsPlaying ? "Stop" : "Play";
 
     /// <summary>Whether playing goes back to the loop start, or the trim start without a loop, instead of stopping.</summary>
     [ObservableProperty]
@@ -82,12 +93,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public bool HasLoopMark => HasLoopStart || HasLoopEnd;
 
+    public bool HasCuts => Marks is { Cuts.Count: > 0 } || CutStart is not null;
+
     public string PositionText => Audio is { } audio
         ? $"{TimeText.WithFrame(audio.TimeOf(Playhead), Playhead)} of {TimeText.Of(audio.Duration)}"
         : "";
 
     public string TrimText => Audio is { } audio && Marks is { } marks
         ? $"Trim: {TimeText.WithFrame(audio.TimeOf(marks.TrimStart), marks.TrimStart)} to {TimeText.WithFrame(audio.TimeOf(marks.TrimEnd), marks.TrimEnd)}"
+        : "";
+
+    public string CutText => Audio is { } audio && Marks is { } marks
+        ? (marks.Cuts.Count == 0 ? "Cuts: none" : $"Cuts: {marks.Cuts.Count}")
+          + (CutStart is { } start ? $"; one from {TimeText.WithFrame(audio.TimeOf(start), start)}, no end yet" : "")
         : "";
 
     public string LoopText => Audio is { } audio && Marks is { } marks
@@ -111,17 +129,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     partial void OnPreviewChanged(bool value) => LoadPlayer(resume: IsPlaying);
 
-    /// <summary>The marks as playing hears them: the trim only with Preview, and a loop only when it is finished and Loop is ticked.</summary>
+    /// <summary>The marks as playing hears them: the trim and cuts only with Preview, and a loop only when it is finished and Loop is ticked.</summary>
     private TrackMarks? Heard => Audio is { } audio && Marks is { } marks
         ? new TrackMarks(Preview ? marks.TrimStart : 0, Preview ? marks.TrimEnd : audio.Frames,
                          marks.HasLoop && Loop ? marks.LoopStart : null, marks.HasLoop && Loop ? marks.LoopEnd : null)
+        {
+            Cuts = Preview ? marks.Cuts : [],
+        }
         : null;
 
     [RelayCommand]
     private async Task OpenFileAsync()
     {
         if (PickFile is null || await PickFile() is not { } path) return;
-        ShowTracks([path]);
+        ShowTracks([path], Path.GetDirectoryName(Path.GetFullPath(path)) ?? "");
     }
 
     [RelayCommand]
@@ -132,14 +153,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var tracks = AudioFile.InFolder(folder);
         if (tracks.Count == 0)
         {
-            Status = "That folder has no MP3, WAV, or OGG files.";
+            Status = "That folder and the folders in it have no MP3, WAV, or OGG files.";
             return;
         }
 
-        ShowTracks(tracks);
+        ShowTracks(tracks, folder);
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
+    private void PlayStop()
+    {
+        if (IsPlaying) Stop();
+        else Play();
+    }
+
     private void Play()
     {
         if (Heard is not { } marks) return;
@@ -147,7 +174,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PlayFrom(from);
     }
 
-    [RelayCommand(CanExecute = nameof(HasAudio))]
     private void Stop()
     {
         _player.Stop();
@@ -164,10 +190,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private void HearSeam()
     {
         if (Audio is not { } audio || Heard is not { } marks) return;
-        long leadIn = audio.FrameOf(SeamLeadIn);
-        PlayFrom(marks is { HasLoop: true, LoopStart: { } start, LoopEnd: { } end }
-            ? Math.Max(start, end - leadIn)
-            : Math.Max(marks.TrimStart, marks.TrimEnd - leadIn));
+        long from = marks.ToKept(marks.LoopStart ?? marks.TrimStart);
+        PlayFrom(marks.ToSource(Math.Max(from, marks.ToKept(marks.PlayEnd) - audio.FrameOf(SeamLeadIn))));
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -206,6 +230,45 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
     private void ResetTrim() => ChangeMarks(m => m with { TrimStart = 0, TrimEnd = Audio?.Frames ?? m.TrimEnd });
+
+    [RelayCommand(CanExecute = nameof(HasAudio))]
+    private void SetCutStart()
+    {
+        if (Marks is not { } marks) return;
+        if (Playhead < marks.TrimStart || Playhead >= marks.TrimEnd)
+        {
+            Status = "A cut has to sit inside the trim.";
+            return;
+        }
+
+        CutStart = Playhead;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasAudio))]
+    private void SetCutEnd()
+    {
+        if (CutStart is not { } start)
+        {
+            Status = "Set the cut start first.";
+            return;
+        }
+
+        if (Playhead <= start)
+        {
+            Status = "The cut end has to come after the cut start.";
+            return;
+        }
+
+        var cut = new Cut(start, Playhead);
+        if (ChangeMarks(m => m with { Cuts = Merged([.. m.Cuts, cut]) })) CutStart = null;
+    }
+
+    [RelayCommand(CanExecute = nameof(HasCuts))]
+    private void ClearCuts()
+    {
+        CutStart = null;
+        if (Marks is { Cuts.Count: > 0 }) ChangeMarks(m => m with { Cuts = [] });
+    }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
     private void SetLoopStart() => ChangeMarks(m => m with { LoopStart = Playhead });
@@ -273,7 +336,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_resumeAfterScrub) Resume();
     }
 
-    /// <summary>Moves a loop mark while it is dragged, kept inside the trim and on its side of the other mark; saved when dropped.</summary>
+    /// <summary>Moves a loop mark while it is dragged, kept inside the trim, on its side of the other mark, and out of the cuts; saved when dropped.</summary>
     public void DragLoopMark(LoopMark mark, long frame)
     {
         if (Marks is not { } marks) return;
@@ -283,20 +346,37 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (low > high) return;
 
         frame = Math.Clamp(frame, low, high);
-        Marks = mark == LoopMark.Start ? marks with { LoopStart = frame } : marks with { LoopEnd = frame };
-        _loopMarkMoved = true;
+        Moved(mark == LoopMark.Start ? marks with { LoopStart = frame } : marks with { LoopEnd = frame });
     }
 
-    public void DropLoopMark()
+    /// <summary>Moves one edge of a cut while it is dragged, kept inside the trim and between its other edge and the cuts beside it; saved when dropped.</summary>
+    public void DragCutEdge(int index, bool end, long frame)
     {
-        if (!_loopMarkMoved) return;
-        _loopMarkMoved = false;
+        if (Marks is not { } marks || index < 0 || index >= marks.Cuts.Count) return;
+        var cut = marks.Cuts[index];
+        var (low, high) = end
+            ? (cut.Start + 1, index + 1 < marks.Cuts.Count ? marks.Cuts[index + 1].Start : marks.TrimEnd)
+            : (index > 0 ? marks.Cuts[index - 1].End : marks.TrimStart, cut.End - 1);
+        if (low > high) return;
+
+        frame = Math.Clamp(frame, low, high);
+        var cuts = marks.Cuts.ToArray();
+        cuts[index] = end ? cut with { End = frame } : cut with { Start = frame };
+        Moved(marks with { Cuts = cuts });
+    }
+
+    public void DropMark()
+    {
+        if (!_markMoved) return;
+        _markMoved = false;
         SaveMarks();
         LoadPlayer(resume: IsPlaying);
     }
 
     public void ClearLoopMark(LoopMark mark) =>
         ChangeMarks(m => mark == LoopMark.Start ? m with { LoopStart = null } : m with { LoopEnd = null });
+
+    public void RemoveCut(int index) => ChangeMarks(m => m with { Cuts = [.. m.Cuts.Where((_, i) => i != index)] });
 
     /// <summary>Follows the player; called by the window many times a second.</summary>
     public void Tick()
@@ -315,11 +395,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose() => _player.Dispose();
 
-    private void ShowTracks(IReadOnlyList<string> paths)
+    private void ShowTracks(IReadOnlyList<string> paths, string folder)
     {
         Stop();
         Tracks.Clear();
-        foreach (string path in paths) Tracks.Add(new TrackItem(path));
+        foreach (string path in paths) Tracks.Add(new TrackItem(path, Path.GetRelativePath(folder, path)));
         SelectedTrack = Tracks.FirstOrDefault();
     }
 
@@ -337,6 +417,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var marks = MarksFile.Read(track.FullPath, audio.Frames) ?? AudioFile.Marks(track.FullPath, audio.Frames);
             Audio = audio;
             Marks = marks;
+            CutStart = null;
             Playhead = marks.TrimStart;
             Status = $"{track.Name}: {(audio.Channels == 1 ? "mono" : "stereo")}, {audio.SampleRate:N0} Hz, {TimeText.Of(audio.Duration)}.";
             LoadPlayer(resume: false);
@@ -353,20 +434,43 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ChangeMarks(Func<TrackMarks, TrackMarks> change)
+    /// <summary>Applies, saves, and plays a change to the marks, or says what is wrong with it; true when it was applied.</summary>
+    private bool ChangeMarks(Func<TrackMarks, TrackMarks> change)
     {
-        if (Audio is not { } audio || Marks is not { } marks) return;
+        if (Audio is not { } audio || Marks is not { } marks) return false;
 
         var changed = change(marks);
         if (changed.EditProblem(audio.Frames) is { } problem)
         {
             Status = problem;
-            return;
+            return false;
         }
 
         Marks = changed;
         SaveMarks();
         LoadPlayer(resume: IsPlaying);
+        return true;
+    }
+
+    // A drag that would break a rule, such as a loop mark inside a cut, stops where it was.
+    private void Moved(TrackMarks moved)
+    {
+        if (Audio is not { } audio || moved.EditProblem(audio.Frames) is not null) return;
+        Marks = moved;
+        _markMoved = true;
+    }
+
+    /// <summary>The cuts in order, any that overlap or touch joined into one.</summary>
+    private static Cut[] Merged(IEnumerable<Cut> cuts)
+    {
+        var merged = new List<Cut>();
+        foreach (var cut in cuts.OrderBy(i => i.Start))
+        {
+            if (merged.Count > 0 && cut.Start <= merged[^1].End) merged[^1] = merged[^1] with { End = Math.Max(merged[^1].End, cut.End) };
+            else merged.Add(cut);
+        }
+
+        return [.. merged];
     }
 
     private void SaveMarks()
