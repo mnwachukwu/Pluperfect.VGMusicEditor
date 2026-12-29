@@ -3,7 +3,7 @@ using Pluperfect.VGMusicEditor.Audio;
 
 namespace Pluperfect.VGMusicEditor.Playback;
 
-/// <summary>Plays the trimmed part of a track through OpenAL: once through, or the intro and then the loop, as PokéStory plays it.</summary>
+/// <summary>Plays a track from its trim start to its <see cref="TrackMarks.PlayEnd"/> through OpenAL, once or going round as PokéStory plays it.</summary>
 internal sealed partial class OpenAlPlayer : IDisposable
 {
     private IntPtr _device;
@@ -11,13 +11,25 @@ internal sealed partial class OpenAlPlayer : IDisposable
     private uint _source;
     private uint _buffer;
     private TrackMarks? _marks;
+    private bool _repeat;
 
     public bool IsPlaying => _source != 0 && GetSource(AL_SOURCE_STATE) == AL_PLAYING;
+
+    /// <summary>Whether playing goes back to the loop start, or the trim start without a loop, instead of stopping.</summary>
+    public bool Repeat
+    {
+        get => _repeat;
+        set
+        {
+            _repeat = value;
+            if (_buffer != 0) alSourcei(_source, AL_LOOPING, value ? 1 : 0);
+        }
+    }
 
     /// <summary>The frame of the source track playing now, or null when stopped.</summary>
     public long? Position => IsPlaying && _marks is not null ? _marks.TrimStart + GetSource(AL_SAMPLE_OFFSET) : null;
 
-    /// <summary>Makes the trimmed part of <paramref name="audio"/> the loaded sound, stopped.</summary>
+    /// <summary>Makes <paramref name="audio"/> from the trim start to the play end the loaded sound, stopped.</summary>
     public void Load(PcmAudio audio, TrackMarks marks)
     {
         Open();
@@ -29,16 +41,12 @@ internal sealed partial class OpenAlPlayer : IDisposable
         var pcm = ToPcm16(audio, marks);
         alBufferData(_buffer, audio.Channels == 1 ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16, pcm, pcm.Length * sizeof(short), audio.SampleRate);
 
-        bool loops = false;
         // Loop points have to be set before the buffer is attached to a source.
         if (marks.LoopTags() is { } loop && LoopPointsEnum() is int points and not 0)
-        {
             alBufferiv(_buffer, points, [(int)loop.Start, (int)(loop.Start + loop.Length)]);
-            loops = true;
-        }
 
         alSourcei(_source, AL_BUFFER, (int)_buffer);
-        alSourcei(_source, AL_LOOPING, loops ? 1 : 0);
+        alSourcei(_source, AL_LOOPING, _repeat ? 1 : 0);
         ThrowOnError();
         _marks = marks;
     }
@@ -47,7 +55,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
     public void Play(long frame)
     {
         if (_buffer == 0 || _marks is null) return;
-        long offset = Math.Clamp(frame - _marks.TrimStart, 0, Math.Max(0, _marks.Length - 1));
+        long offset = Math.Clamp(frame - _marks.TrimStart, 0, Math.Max(0, _marks.PlayEnd - _marks.TrimStart - 1));
         alSourceStop(_source);
         alSourcei(_source, AL_SAMPLE_OFFSET, (int)offset);
         alSourcePlay(_source);
@@ -75,7 +83,7 @@ internal sealed partial class OpenAlPlayer : IDisposable
 
     private static short[] ToPcm16(PcmAudio audio, TrackMarks marks)
     {
-        var pcm = new short[checked((int)(marks.Length * audio.Channels))];
+        var pcm = new short[checked((int)((marks.PlayEnd - marks.TrimStart) * audio.Channels))];
         long from = marks.TrimStart * audio.Channels;
         for (int i = 0; i < pcm.Length; i++)
             pcm[i] = (short)Math.Clamp((int)MathF.Round(audio.Samples[from + i] * short.MaxValue), short.MinValue, short.MaxValue);

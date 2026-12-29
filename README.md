@@ -3,7 +3,7 @@
 [![Build](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/build.yml/badge.svg)](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/build.yml)
 [![Release](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/release.yml/badge.svg)](https://github.com/mnwachukwu/Pluperfect.VGMusicEditor/actions/workflows/release.yml)
 
-Turns MP3 and WAV files into looping OGG Vorbis tracks for games: trim the dead air, mark where the loop
+Turns MP3, WAV, and OGG files into looping OGG Vorbis tracks for games: trim the dead air, mark where the loop
 starts and ends, hear the seam, and export.
 
 | | |
@@ -28,14 +28,19 @@ installer again and choose **Uninstall**.
 
 ## Using it
 
-1. **Open Track** for one file, or **Open Folder** for every MP3 and WAV directly in a folder.
-2. Click the waveform to move the play position. Scroll to zoom; scroll with Shift held, or drag with the right
-   button, to move along.
+1. **Open Track** for one file, or **Open Folder** for every MP3, WAV, and OGG directly in a folder. An OGG with
+   loop tags opens with its loop marked.
+2. Click or drag on the waveform to move the play position, or type a time such as `1:05.250` or `65.25` and press
+   **Go To**. Scroll to zoom; scroll with Shift held, or drag with the right button, to move along. The time line
+   above the waveform labels the part in view.
 3. **Set Trim Start** and **Set Trim End** cut the track at the play position. **Set Loop Start** and **Set Loop
    End** mark the part that repeats.
-4. **Play** plays the intro and then the loop, the way the game will. **Hear the Seam** starts three seconds
-   before the loop's end.
-5. **Export OGG** writes the trimmed track.
+4. **Play** plays to the loop end with **Loop** ticked, or to the trim end with it unticked or without a loop, and
+   stops there; from there it starts over. With **Repeat** ticked it goes round instead, continuing from the loop
+   start or the trim start, the way the game will. **Rewind** puts the play position at the trim start. **Hear the
+   Seam** starts three seconds short of where playing stops; tick **Repeat** to hear it go round.
+5. **Export OGG** writes the trimmed track. An OGG left untrimmed keeps its audio as it is and takes only the new
+   loop tags; a trimmed one is encoded again.
 
 | Output | Where |
 |---|---|
@@ -52,7 +57,8 @@ exported file:
 | `LOOPSTART` | The first frame of the loop |
 | `LOOPLENGTH` | The number of frames in the loop |
 
-A file without them loops whole.
+A file without them loops whole. An OGG opened with `LOOPEND` in place of `LOOPLENGTH` is read the same way, as
+the frame after the loop's last.
 
 ## Building
 
@@ -96,7 +102,7 @@ MIT, in [`LICENSE`](LICENSE). It takes in these packages directly:
 | [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) | MIT |
 | [NLayer](https://github.com/naudio/NLayer) | MIT |
 | [OggVorbisEncoder](https://github.com/SteveLillis/.NET-Ogg-Vorbis-Encoder) | MIT |
-| [NVorbis](https://github.com/NVorbis/NVorbis), in the tests | MIT |
+| [NVorbis](https://github.com/NVorbis/NVorbis) | MIT |
 | [MonoGame.Library.OpenAL](https://github.com/MonoGame/MonoGame.Library.OpenAL), a build of [OpenAL Soft](https://github.com/kcat/openal-soft) | OpenAL Soft is LGPL-2.0; the package's license file covers portions under BSD-3-Clause |
 | NUnit, NUnit3TestAdapter, and NUnit.Analyzers, in the tests | MIT |
 | Microsoft.NET.Test.Sdk, in the tests | MIT |

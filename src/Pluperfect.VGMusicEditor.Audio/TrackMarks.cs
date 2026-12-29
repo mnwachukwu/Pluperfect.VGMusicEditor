@@ -17,6 +17,10 @@ public sealed record TrackMarks(long TrimStart, long TrimEnd, long? LoopStart = 
     [JsonIgnore]
     public long Length => TrimEnd - TrimStart;
 
+    /// <summary>Where playing stops when it does not go round: the loop end, or the trim end without a loop.</summary>
+    [JsonIgnore]
+    public long PlayEnd => LoopStart is not null && LoopEnd is { } end ? end : TrimEnd;
+
     /// <summary>What is wrong with these marks for a track of <paramref name="frames"/> frames, or null when nothing is.</summary>
     public string? Problem(long frames)
     {

@@ -22,7 +22,8 @@ public partial class MainWindow : Window
         _vm.PickFolder = PickFolderAsync;
         _vm.Confirm = question => new ConfirmWindow(question).ShowDialog<bool>(this);
 
-        Waveform.SeekRequested = _vm.Seek;
+        Waveform.SeekRequested = _vm.Scrub;
+        Waveform.SeekEnded = _vm.EndScrub;
         ZoomInButton.Click += (_, _) => Waveform.ZoomIn();
         ZoomOutButton.Click += (_, _) => Waveform.ZoomOut();
         ZoomFitButton.Click += (_, _) => Waveform.ZoomToFit();
@@ -43,7 +44,7 @@ public partial class MainWindow : Window
         {
             Title = "Open Track",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("MP3 or WAV") { Patterns = [.. AudioFile.Extensions.Select(x => $"*{x}")] }],
+            FileTypeFilter = [new FilePickerFileType("MP3, WAV, or OGG") { Patterns = [.. AudioFile.Extensions.Select(x => $"*{x}")] }],
         });
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }

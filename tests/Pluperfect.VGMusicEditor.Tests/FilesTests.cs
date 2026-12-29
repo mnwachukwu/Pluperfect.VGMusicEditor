@@ -81,14 +81,14 @@ public class FilesTests
     }
 
     [Test]
-    public void AFolder_ListsItsMp3AndWavFiles_ByName_WithoutTheFoldersInIt()
+    public void AFolder_ListsItsMp3WavAndOggFiles_ByName_WithoutTheFoldersInIt()
     {
         using var folder = TestAudio.Folder();
         foreach (string name in new[] { "b.WAV", "a.mp3", "c.ogg", "notes.txt" }) File.WriteAllText(folder.File(name), "");
         Directory.CreateDirectory(folder.File("inner"));
         File.WriteAllText(Path.Combine(folder.File("inner"), "d.mp3"), "");
 
-        Assert.That(AudioFile.InFolder(folder.Path).Select(Path.GetFileName), Is.EqualTo(new[] { "a.mp3", "b.WAV" }));
+        Assert.That(AudioFile.InFolder(folder.Path).Select(Path.GetFileName), Is.EqualTo(new[] { "a.mp3", "b.WAV", "c.ogg" }));
     }
 
     [Test]

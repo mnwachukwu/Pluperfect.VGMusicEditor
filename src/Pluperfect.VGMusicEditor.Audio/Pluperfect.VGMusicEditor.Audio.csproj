@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <PackageReference Include="NLayer" />
+    <PackageReference Include="NVorbis" />
     <PackageReference Include="OggVorbisEncoder" />
   </ItemGroup>
 

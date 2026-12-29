@@ -14,6 +14,23 @@ public static class OggExport
     public static void Write(PcmAudio audio, TrackMarks marks, string path) =>
         SafeFile.Write(path, stream => Write(audio, marks, stream));
 
+    /// <summary>Exports <paramref name="source"/>; an OGG left untrimmed keeps its audio and takes the new loop tags.</summary>
+    public static void Write(string source, PcmAudio audio, TrackMarks marks, string path)
+    {
+        ArgumentNullException.ThrowIfNull(audio);
+        ArgumentNullException.ThrowIfNull(marks);
+        if (marks.Problem(audio.Frames) is { } problem) throw new InvalidOperationException(problem);
+
+        if (AudioFile.IsOgg(source) && marks.TrimStart == 0 && marks.TrimEnd == audio.Frames
+            && OggRetag.Retagged(File.ReadAllBytes(source), marks.LoopTags()) is { } retagged)
+        {
+            SafeFile.Write(path, stream => stream.Write(retagged));
+            return;
+        }
+
+        Write(audio, marks, path);
+    }
+
     public static void Write(PcmAudio audio, TrackMarks marks, Stream output)
     {
         ArgumentNullException.ThrowIfNull(audio);

@@ -8,11 +8,13 @@ namespace Pluperfect.VGMusicEditor.ViewModels;
 
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    /// <summary>How far before the loop's end Hear the Seam starts playing.</summary>
+    /// <summary>How far before the loop's end, or the track's, Hear the Seam starts playing.</summary>
     private static readonly TimeSpan SeamLeadIn = TimeSpan.FromSeconds(3);
 
     private readonly OpenAlPlayer _player = new();
     private int _loads;
+    private bool _scrubbing;
+    private bool _resumeAfterScrub;
 
     public ObservableCollection<TrackItem> Tracks { get; } = [];
 
@@ -30,13 +32,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAudio), nameof(PositionText), nameof(TrimText), nameof(LoopText))]
-    [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StopCommand), nameof(SetTrimStartCommand), nameof(SetTrimEndCommand),
-                                nameof(ResetTrimCommand), nameof(SetLoopStartCommand), nameof(SetLoopEndCommand), nameof(ExportCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PlayCommand), nameof(StopCommand), nameof(RewindCommand), nameof(HearSeamCommand), nameof(GoToCommand),
+                                nameof(SetTrimStartCommand), nameof(SetTrimEndCommand), nameof(ResetTrimCommand), nameof(SetLoopStartCommand),
+                                nameof(SetLoopEndCommand), nameof(ExportCommand))]
     private PcmAudio? _audio;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TrimText), nameof(LoopText), nameof(HasLoop))]
-    [NotifyCanExecuteChangedFor(nameof(HearSeamCommand), nameof(ClearLoopCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ClearLoopCommand))]
     private TrackMarks? _marks;
 
     [ObservableProperty]
@@ -45,6 +48,18 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     private bool _isPlaying;
+
+    /// <summary>Whether playing goes back to the loop start, or the trim start without a loop, instead of stopping.</summary>
+    [ObservableProperty]
+    private bool _repeat;
+
+    /// <summary>Whether playing follows the loop marks; without it the whole trimmed track plays.</summary>
+    [ObservableProperty]
+    private bool _loop = true;
+
+    /// <summary>The time typed into the Go To box.</summary>
+    [ObservableProperty]
+    private string _goToText = "";
 
     [ObservableProperty]
     private string _status = "Open a track, or a folder of tracks.";
@@ -76,6 +91,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (value is not null) _ = LoadAsync(value);
     }
 
+    partial void OnRepeatChanged(bool value) => _player.Repeat = value;
+
+    partial void OnLoopChanged(bool value) => LoadPlayer(resume: IsPlaying);
+
+    /// <summary>The marks as playing hears them: a loop only when it is finished and Loop is ticked.</summary>
+    private TrackMarks? Heard => Marks is { } marks && !(marks.HasLoop && Loop) ? marks with { LoopStart = null, LoopEnd = null } : Marks;
+
     [RelayCommand]
     private async Task OpenFileAsync()
     {
@@ -91,7 +113,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var tracks = AudioFile.InFolder(folder);
         if (tracks.Count == 0)
         {
-            Status = "That folder has no MP3 or WAV files.";
+            Status = "That folder has no MP3, WAV, or OGG files.";
             return;
         }
 
@@ -101,8 +123,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(HasAudio))]
     private void Play()
     {
-        if (Marks is not { } marks) return;
-        long from = Playhead >= marks.TrimStart && Playhead < marks.TrimEnd - 1 ? Playhead : marks.TrimStart;
+        if (Heard is not { } marks) return;
+        long from = Playhead >= marks.TrimStart && Playhead < marks.PlayEnd - 1 ? Playhead : marks.TrimStart;
         PlayFrom(from);
     }
 
@@ -113,11 +135,39 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         IsPlaying = false;
     }
 
-    [RelayCommand(CanExecute = nameof(HasLoop))]
+    [RelayCommand(CanExecute = nameof(HasAudio))]
+    private void Rewind()
+    {
+        if (Marks is { } marks) MoveTo(marks.TrimStart);
+    }
+
+    [RelayCommand(CanExecute = nameof(HasAudio))]
     private void HearSeam()
     {
-        if (Audio is not { } audio || Marks is not { LoopStart: { } start, LoopEnd: { } end }) return;
-        PlayFrom(Math.Max(start, end - audio.FrameOf(SeamLeadIn)));
+        if (Audio is not { } audio || Heard is not { } marks) return;
+        long leadIn = audio.FrameOf(SeamLeadIn);
+        PlayFrom(marks is { HasLoop: true, LoopStart: { } start, LoopEnd: { } end }
+            ? Math.Max(start, end - leadIn)
+            : Math.Max(marks.TrimStart, marks.TrimEnd - leadIn));
+    }
+
+    [RelayCommand(CanExecute = nameof(HasAudio))]
+    private void GoTo()
+    {
+        if (Audio is not { } audio) return;
+        if (!TimeText.TryParseSeconds(GoToText, out double seconds))
+        {
+            Status = "Type a time as minutes and seconds, like 1:05.250, or as seconds, like 65.25.";
+            return;
+        }
+
+        if (seconds > audio.Duration.TotalSeconds)
+        {
+            Status = $"{GoToText.Trim()} is past the end of the track, {TimeText.Of(audio.Duration)}.";
+            return;
+        }
+
+        MoveTo((long)Math.Round(seconds * audio.SampleRate));
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -159,7 +209,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Status = $"Exporting {shown}…";
         try
         {
-            await Task.Run(() => OggExport.Write(audio, marks, to));
+            await Task.Run(() => OggExport.Write(track.FullPath, audio, marks, to));
             Status = $"Exported {shown}.";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -168,20 +218,40 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Moves the play position to <paramref name="frame"/>, and keeps playing from there if it was.</summary>
-    public void Seek(long frame)
+    /// <summary>Follows the pointer while the waveform is held; playing waits until it is let go.</summary>
+    public void Scrub(long frame)
     {
         if (Audio is not { } audio) return;
+        if (!_scrubbing)
+        {
+            _scrubbing = true;
+            _resumeAfterScrub = IsPlaying;
+            Stop();
+        }
+
         Playhead = Math.Clamp(frame, 0, audio.Frames);
-        if (IsPlaying && Marks is { } marks) PlayFrom(Math.Clamp(Playhead, marks.TrimStart, marks.TrimEnd - 1));
+    }
+
+    public void EndScrub()
+    {
+        if (!_scrubbing) return;
+        _scrubbing = false;
+        if (_resumeAfterScrub) Resume();
     }
 
     /// <summary>Follows the player; called by the window many times a second.</summary>
     public void Tick()
     {
         if (!IsPlaying) return;
-        if (_player.Position is { } position) Playhead = position;
-        else IsPlaying = false;
+        if (_player.Position is { } position)
+        {
+            Playhead = position;
+            return;
+        }
+
+        // It played to the end, so Play starts it over.
+        IsPlaying = false;
+        if (Heard is { } marks) Playhead = marks.PlayEnd;
     }
 
     public void Dispose() => _player.Dispose();
@@ -205,7 +275,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             var audio = await Task.Run(() => AudioFile.Read(track.FullPath));
             if (load != _loads) return;
 
-            var marks = MarksFile.Read(track.FullPath, audio.Frames) ?? TrackMarks.Whole(audio.Frames);
+            var marks = MarksFile.Read(track.FullPath, audio.Frames) ?? AudioFile.Marks(track.FullPath, audio.Frames);
             Audio = audio;
             Marks = marks;
             Playhead = marks.TrimStart;
@@ -250,11 +320,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void LoadPlayer(bool resume)
     {
-        if (Audio is not { } audio || Marks is not { } marks) return;
+        if (Audio is not { } audio || Heard is not { } marks) return;
         try
         {
-            // The player hears only a finished loop.
-            _player.Load(audio, marks.HasLoop ? marks : marks with { LoopStart = null, LoopEnd = null });
+            _player.Load(audio, marks);
             if (resume) _player.Play(Playhead);
             else IsPlaying = false;
         }
@@ -263,6 +332,19 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             IsPlaying = false;
             Status = e.Message;
         }
+    }
+
+    /// <summary>Moves the play position to <paramref name="frame"/>, and keeps playing from there if it was.</summary>
+    private void MoveTo(long frame)
+    {
+        if (Audio is not { } audio) return;
+        Playhead = Math.Clamp(frame, 0, audio.Frames);
+        if (IsPlaying) Resume();
+    }
+
+    private void Resume()
+    {
+        if (Heard is { } marks) PlayFrom(Math.Clamp(Playhead, marks.TrimStart, marks.PlayEnd - 1));
     }
 
     private void PlayFrom(long frame)

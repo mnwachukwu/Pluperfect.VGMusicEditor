@@ -1,21 +1,32 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Pluperfect.VGMusicEditor.Audio;
+using Pluperfect.VGMusicEditor.ViewModels;
 
 namespace Pluperfect.VGMusicEditor.Views;
 
 /// <summary>
-/// A track's waveform with its trim, loop, and play position. The wheel zooms around the pointer, Shift and the wheel
-/// or a right-button drag scroll, and a left click asks to move the play position.
+/// A track's waveform under a time line, with its trim, loop, and play position. The wheel zooms around the pointer,
+/// Shift and the wheel or a right-button drag scroll, and holding the left button moves the play position.
 /// </summary>
 public sealed class WaveformView : Control
 {
     /// <summary>The closest zoom: one frame every 16 pixels.</summary>
     private const double MinFramesPerPixel = 1.0 / 16;
     private const double ZoomStep = 1.25;
+    private const double RulerHeight = 20;
+    private const double MinLabelSpacing = 80;
+
+    /// <summary>Spacings for the time line's labels in milliseconds, each with how many ticks divide it.</summary>
+    private static readonly (long Milliseconds, int Ticks)[] RulerSteps =
+    [
+        (1, 5), (2, 4), (5, 5), (10, 5), (20, 4), (50, 5), (100, 5), (200, 4), (500, 5), (1_000, 5), (2_000, 4),
+        (5_000, 5), (10_000, 5), (15_000, 3), (30_000, 6), (60_000, 6), (120_000, 4), (300_000, 5), (600_000, 5),
+    ];
 
     public static readonly StyledProperty<PcmAudio?> AudioProperty =
         AvaloniaProperty.Register<WaveformView, PcmAudio?>(nameof(Audio));
@@ -37,11 +48,15 @@ public sealed class WaveformView : Control
     private static readonly ImmutablePen TrimPen = new(Color.Parse("#FF5252").ToUInt32(), 2);
     private static readonly ImmutablePen LoopPen = new(Color.Parse("#69F0AE").ToUInt32(), 2);
     private static readonly ImmutablePen PlayheadPen = new(Colors.White.ToUInt32(), 1.5);
+    private static readonly ImmutableSolidColorBrush RulerBrush = new(Color.Parse("#25282F"));
+    private static readonly ImmutableSolidColorBrush RulerTextBrush = new(Color.Parse("#B0FFFFFF"));
+    private static readonly ImmutablePen TickPen = new(Color.Parse("#80FFFFFF").ToUInt32());
 
     private double _start;
     private double _framesPerPixel;
     private bool _fitted = true;
     private Point? _panFrom;
+    private bool _seeking;
     private (PcmAudio Audio, double Start, double Scale, int Columns)? _peaksKey;
     private (float Min, float Max)[] _peaks = [];
 
@@ -81,8 +96,11 @@ public sealed class WaveformView : Control
         set => SetValue(FollowPlayheadProperty, value);
     }
 
-    /// <summary>Called with the frame under a left click.</summary>
+    /// <summary>Called with the frame under the pointer while the left button is held.</summary>
     public Action<long>? SeekRequested { get; set; }
+
+    /// <summary>Called when the left button is let go.</summary>
+    public Action? SeekEnded { get; set; }
 
     public void ZoomIn() => ZoomAround(Bounds.Width / 2, ZoomStep * ZoomStep);
 
@@ -129,6 +147,8 @@ public sealed class WaveformView : Control
         var point = e.GetCurrentPoint(this);
         if (point.Properties.IsLeftButtonPressed)
         {
+            _seeking = true;
+            e.Pointer.Capture(this);
             SeekRequested?.Invoke(FrameAt(point.Position.X));
         }
         else if (point.Properties.IsRightButtonPressed || point.Properties.IsMiddleButtonPressed)
@@ -143,19 +163,39 @@ public sealed class WaveformView : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (_panFrom is not { } from) return;
-
         var at = e.GetPosition(this);
-        ScrollBy(from.X - at.X);
-        _panFrom = at;
+
+        if (_seeking)
+        {
+            SeekRequested?.Invoke(FrameAt(at.X));
+        }
+        else if (_panFrom is { } from)
+        {
+            ScrollBy(from.X - at.X);
+            _panFrom = at;
+        }
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (_panFrom is null) return;
-        _panFrom = null;
+        if (!_seeking && _panFrom is null) return;
         e.Pointer.Capture(null);
+        EndDrag();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        _panFrom = null;
+        if (!_seeking) return;
+        _seeking = false;
+        SeekEnded?.Invoke();
     }
 
     public override void Render(DrawingContext context)
@@ -166,8 +206,11 @@ public sealed class WaveformView : Control
         if (Audio is not { } audio || size.Width < 1) return;
         if (_framesPerPixel <= 0) Fit();
 
-        double middle = size.Height / 2;
-        double half = Math.Max(1, middle - 4);
+        double waveHeight = Math.Max(0, size.Height - RulerHeight);
+        double middle = RulerHeight + waveHeight / 2;
+        double half = Math.Max(1, waveHeight / 2 - 4);
+
+        DrawRuler(context, audio, size.Width);
 
         if (Marks is { HasLoop: true, LoopStart: { } loopStart, LoopEnd: { } loopEnd })
             context.FillRectangle(LoopTint, Span(loopStart, loopEnd, size.Height));
@@ -187,6 +230,33 @@ public sealed class WaveformView : Control
         }
 
         DrawMark(context, PlayheadPen, Playhead, size.Height);
+    }
+
+    /// <summary>Labels times at the closest spacing that leaves room for them, with smaller ticks between.</summary>
+    private void DrawRuler(DrawingContext context, PcmAudio audio, double width)
+    {
+        context.FillRectangle(RulerBrush, new Rect(0, 0, width, RulerHeight));
+        context.DrawLine(CenterPen, new Point(0, RulerHeight - 0.5), new Point(width, RulerHeight - 0.5));
+
+        double pixelsPerMs = audio.SampleRate / 1000.0 / _framesPerPixel;
+        var (step, ticks) = RulerSteps.FirstOrDefault(s => s.Milliseconds * pixelsPerMs >= MinLabelSpacing, RulerSteps[^1]);
+        int decimals = step >= 1_000 ? 0 : step >= 100 ? 1 : step >= 10 ? 2 : 3;
+
+        double firstMs = _start / audio.SampleRate * 1000;
+        long first = Math.Max(0, (long)Math.Floor(firstMs * ticks / step));
+        long last = (long)Math.Ceiling((firstMs + width / pixelsPerMs) * ticks / step);
+
+        for (long i = first; i <= last; i++)
+        {
+            double x = Math.Round((i * (double)step / ticks - firstMs) * pixelsPerMs) + 0.5;
+            bool labeled = i % ticks == 0;
+            context.DrawLine(TickPen, new Point(x, labeled ? 0 : RulerHeight - 5), new Point(x, RulerHeight));
+            if (!labeled) continue;
+
+            var label = new FormattedText(TimeText.OfMilliseconds(i / ticks * step, decimals), CultureInfo.InvariantCulture,
+                                          FlowDirection.LeftToRight, Typeface.Default, 11, RulerTextBrush);
+            context.DrawText(label, new Point(x + 3, (RulerHeight - label.Height) / 2));
+        }
     }
 
     private void DrawPeaks(DrawingContext context, PcmAudio audio, int columns, double middle, double half)
