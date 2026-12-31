@@ -17,7 +17,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _resumeAfterScrub;
     private bool _markMoved;
 
-    public ObservableCollection<TrackItem> Tracks { get; } = [];
+    public ObservableCollection<TrackFolderItem> Folders { get; } = [];
 
     /// <summary>Asks for one track; set by the window.</summary>
     public Func<Task<string?>>? PickFile { get; set; }
@@ -30,6 +30,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>Puts text on the clipboard; set by the window.</summary>
     public Func<string, Task>? CopyText { get; set; }
+
+    /// <summary>The track or folder header picked in the list; a header leaves the loaded track as it is.</summary>
+    [ObservableProperty]
+    private object? _selectedNode;
 
     [ObservableProperty]
     private TrackItem? _selectedTrack;
@@ -118,6 +122,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         : "";
 
+    partial void OnSelectedNodeChanged(object? value)
+    {
+        if (value is TrackItem track) SelectedTrack = track;
+    }
+
     partial void OnSelectedTrackChanged(TrackItem? value)
     {
         if (value is not null) _ = LoadAsync(value);
@@ -142,7 +151,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     private async Task OpenFileAsync()
     {
         if (PickFile is null || await PickFile() is not { } path) return;
-        ShowTracks([path], Path.GetDirectoryName(Path.GetFullPath(path)) ?? "");
+        ShowTracks([new TrackFolder("", [path])], Path.GetDirectoryName(Path.GetFullPath(path)) ?? "");
     }
 
     [RelayCommand]
@@ -150,14 +159,14 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (PickFolder is null || await PickFolder() is not { } folder) return;
 
-        var tracks = AudioFile.InFolder(folder);
-        if (tracks.Count == 0)
+        var folders = AudioFile.ByFolder(folder);
+        if (folders.Count == 0)
         {
             Status = "That folder and the folders in it have no MP3, WAV, or OGG files.";
             return;
         }
 
-        ShowTracks(tracks, folder);
+        ShowTracks(folders, folder);
     }
 
     [RelayCommand(CanExecute = nameof(HasAudio))]
@@ -376,12 +385,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose() => _player.Dispose();
 
-    private void ShowTracks(IReadOnlyList<string> paths, string folder)
+    private void ShowTracks(IReadOnlyList<TrackFolder> folders, string folder)
     {
         Stop();
-        Tracks.Clear();
-        foreach (string path in paths) Tracks.Add(new TrackItem(path, Path.GetRelativePath(folder, path)));
-        SelectedTrack = Tracks.FirstOrDefault();
+        Folders.Clear();
+
+        // The folder opened is headed by its own name, or by the whole path for a drive's root.
+        string opened = Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) is { Length: > 0 } name ? name : folder;
+        foreach (var group in folders)
+        {
+            Folders.Add(new TrackFolderItem(group.RelativePath.Length == 0 ? opened : group.RelativePath,
+                                            [.. group.Files.Select(i => new TrackItem(i, Path.GetRelativePath(folder, i)))]));
+        }
+
+        SelectedNode = Folders.Count > 0 ? Folders[0].Tracks[0] : null;
     }
 
     private async Task LoadAsync(TrackItem track)

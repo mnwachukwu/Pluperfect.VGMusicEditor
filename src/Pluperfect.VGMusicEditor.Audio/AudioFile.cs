@@ -10,9 +10,44 @@ public static class AudioFile
     public static bool IsSupported(string path) =>
         Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The supported files in <paramref name="folder"/> and every folder under it but the <c>out</c> folders, by path.</summary>
-    public static IReadOnlyList<string> InFolder(string folder) =>
-        [.. Walk(folder).Where(IsSupported).Order(StringComparer.OrdinalIgnoreCase)];
+    /// <summary>The supported files in <paramref name="folder"/> and every folder under it but the <c>out</c> folders, grouped by the folder each sits in: folders, then files, by name without the index number.</summary>
+    public static IReadOnlyList<TrackFolder> ByFolder(string folder) =>
+    [
+        .. Walk(folder).Where(IsSupported)
+                       .GroupBy(i => Path.GetRelativePath(folder, Path.GetDirectoryName(i)!), StringComparer.OrdinalIgnoreCase)
+                       .OrderBy(i => Segments(i.Key), FolderOrder)
+                       .Select(i => new TrackFolder(i.Key == "." ? "" : i.Key,
+                                                    [.. i.OrderBy(j => Path.GetFileName(j), NameOrder)])),
+    ];
+
+    /// <summary>By name with a leading index such as <c>12_</c> left out, then by the whole name.</summary>
+    private static readonly Comparer<string> NameOrder = Comparer<string>.Create((a, b) =>
+    {
+        int order = StringComparer.OrdinalIgnoreCase.Compare(Unnumbered(a), Unnumbered(b));
+        return order != 0 ? order : StringComparer.OrdinalIgnoreCase.Compare(a, b);
+    });
+
+    /// <summary>A segment at a time, so a folder's own subfolders come straight after it.</summary>
+    private static readonly Comparer<string[]> FolderOrder = Comparer<string[]>.Create((a, b) =>
+    {
+        for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+        {
+            int order = NameOrder.Compare(a[i], b[i]);
+            if (order != 0) return order;
+        }
+
+        return a.Length.CompareTo(b.Length);
+    });
+
+    private static string Unnumbered(string name)
+    {
+        int digits = 0;
+        while (digits < name.Length && char.IsAsciiDigit(name[digits])) digits++;
+        return digits > 0 && digits < name.Length && name[digits] == '_' ? name[(digits + 1)..] : name;
+    }
+
+    private static string[] Segments(string relativePath) =>
+        relativePath == "." ? [] : relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     private static IEnumerable<string> Walk(string folder) =>
         Directory.EnumerateFiles(folder).Concat(

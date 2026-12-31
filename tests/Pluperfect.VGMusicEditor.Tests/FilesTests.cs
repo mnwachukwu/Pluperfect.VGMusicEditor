@@ -81,13 +81,15 @@ public class FilesTests
     }
 
     [Test]
-    public void AFolder_ListsItsMp3WavAndOggFiles_AndThoseInItsFolders_ByPath_LeavingOutEveryOutFolder()
+    public void AFolder_ListsItsMp3WavAndOggFiles_UnderTheFolderEachSitsIn_ByNameWithoutTheIndex_LeavingOutEveryOutFolder()
     {
         using var folder = TestAudio.Folder();
         string[] files =
         [
-            "b.WAV", "a.mp3", "c.ogg", "notes.txt", Path.Combine("inner", "d.mp3"), Path.Combine("inner", "deeper", "e.wav"),
-            Path.Combine("out", "a.ogg"), Path.Combine("inner", "out", "d.ogg"),
+            "b.WAV", "a.mp3", "c.ogg", "notes.txt", Path.Combine("2_inner", "14_D.mp3"), Path.Combine("2_inner", "2_e.wav"),
+            Path.Combine("2_inner", "c.wav"), Path.Combine("2_inner", "1_deeper", "f.wav"), Path.Combine("10_alpha", "g.mp3"),
+            Path.Combine("inner 2", "h.mp3"), Path.Combine("1_zeta", "i.mp3"), Path.Combine("empty", "notes.txt"),
+            Path.Combine("out", "a.ogg"), Path.Combine("2_inner", "out", "d.ogg"),
         ];
 
         foreach (string name in files)
@@ -96,8 +98,16 @@ public class FilesTests
             File.WriteAllText(folder.File(name), "");
         }
 
-        Assert.That(AudioFile.InFolder(folder.Path).Select(i => Path.GetRelativePath(folder.Path, i)),
-                    Is.EqualTo(new[] { "a.mp3", "b.WAV", "c.ogg", Path.Combine("inner", "d.mp3"), Path.Combine("inner", "deeper", "e.wav") }));
+        Assert.That(AudioFile.ByFolder(folder.Path).Select(i => $"{i.RelativePath}: {string.Join(", ", i.Files.Select(Path.GetFileName))}"),
+                    Is.EqualTo(new[]
+                    {
+                        ": a.mp3, b.WAV, c.ogg",
+                        "10_alpha: g.mp3",
+                        "2_inner: c.wav, 14_D.mp3, 2_e.wav",
+                        $"{Path.Combine("2_inner", "1_deeper")}: f.wav",
+                        "inner 2: h.mp3",
+                        "1_zeta: i.mp3",
+                    }));
     }
 
     [Test]

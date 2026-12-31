@@ -18,23 +18,35 @@
 
   <DockPanel Margin="10">
 
-    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
       <Button Content="Open Track" Command="{Binding OpenFileCommand}" />
       <Button Content="Open Folder" Command="{Binding OpenFolderCommand}" />
-    </StackPanel>
+      <TextBlock Text="{Binding SelectedTrack.Name}" FontSize="16" FontWeight="SemiBold"
+                 TextWrapping="Wrap" VerticalAlignment="Center" Margin="6,0,0,0" />
+    </DockPanel>
 
     <Border DockPanel.Dock="Bottom" Padding="0,8,0,0">
       <TextBlock Text="{Binding Status}" TextWrapping="Wrap" />
     </Border>
 
-    <ListBox DockPanel.Dock="Left" Width="280" Margin="0,0,10,0"
-             ItemsSource="{Binding Tracks}" SelectedItem="{Binding SelectedTrack}">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:TrackItem">
-          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+    <TreeView DockPanel.Dock="Left" Width="280" Margin="0,0,10,0"
+              ItemsSource="{Binding Folders}" SelectedItem="{Binding SelectedNode}"
+              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <TreeView.Styles>
+        <Style Selector="TreeViewItem">
+          <Setter Property="IsExpanded" Value="True" />
+        </Style>
+      </TreeView.Styles>
+      <TreeView.DataTemplates>
+        <TreeDataTemplate DataType="vm:TrackFolderItem" ItemsSource="{Binding Tracks}">
+          <views:TrimmedTextBlock Text="{Binding Header}" Foreground="#4FC3F7" FontWeight="SemiBold"
+                                  TextTrimming="CharacterEllipsis" />
+        </TreeDataTemplate>
+        <DataTemplate DataType="vm:TrackItem">
+          <views:TrimmedTextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+      </TreeView.DataTemplates>
+    </TreeView>
 
     <DockPanel>
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
